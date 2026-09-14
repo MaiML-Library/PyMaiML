@@ -55,6 +55,26 @@ MaiML-Library organization の方針により、MaiML仕様(業務ルール・�
   `pymaiml.serialization.dumps()`のdocstringにも改行コード変換の注意を
   追記しています。コード変更はありません。
 
+- **`tests/test_validation.py`の回帰テストを拡充しました(3テスト→27テスト)。**
+  `MaiML_Domain_PyMaiML_required_fixes.md`のレビューで指摘された通り、
+  `pymaiml.validation`に実装済みの検証ルールに対して直接的な回帰テストが
+  不足していたため、ENCR-01・CHN-01・CHN-02・NS-01・UUID-01・ROOT-01〜
+  ROOT-07・REF-01〜REF-03(いずれも正常系/異常系)・EVT-01/EVT-02・
+  XSD-01・XML-01・ENC-01・EXT-01・IO-01を含む、実装済みFindingコード
+  ほぼ全てに専用テストを追加しました。`XSD-02`(lxml内部エラーに依存する
+  狭い経路)のみ、意図的にテスト対象外とし、その理由をモジュール
+  docstringに明記しています。コード変更(`validation.py`本体)はなく、
+  テストの追加のみです。
+
+- **Signature抽出仕様(バイト同一性の非保証)をdocstringへ明記しました。**
+  `_read_document()`が`<Signature>`要素を`lxml.etree.tostring()`で
+  再シリアライズする際、親スコープの名前空間宣言が付与される場合が
+  あり、抽出結果は入力XML中の元の部分木とバイト単位で完全一致すると
+  は限りません。この点を`_read_document()`と`loads()`のdocstringに
+  明記し、`CONTRIBUTING.md`の「XML Signature(電子署名)の扱い」節を
+  参照するよう案内を追加しました。コード変更はなく、ドキュメント
+  (docstring)のみの追記です。
+
 ## [0.1.0] - 2026-09-11
 
 ### Added

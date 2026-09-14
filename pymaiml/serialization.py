@@ -982,6 +982,21 @@ def _read_arc(el) -> "m.ArcType":
 # ---------------------------------------------------------------------------
 
 def _read_document(el) -> "m.DocumentType":
+    """
+    signature (m.DocumentType.signature) is extracted as
+    etree.tostring(signature_el, encoding="unicode") -- i.e. lxml
+    re-serializes that <Signature> subtree, it does not slice out the
+    original input bytes verbatim. lxml's serializer can, among other
+    differences, add an xmlns declaration the subtree did not carry in the
+    source document (one it only had by inheriting it from an ancestor
+    element's scope), so the extracted string is not guaranteed to be
+    byte-for-byte identical to the <Signature>...</Signature> span as it
+    appeared in the input XML. Callers that need the exact original bytes
+    (e.g. to independently recompute a digest against them) must not
+    assume this string is that -- re-parse/re-slice the original input
+    instead. See CONTRIBUTING.md's "XML Signature" section for the
+    broader signed-file handling rules this follows from.
+    """
     signature_el = _find(el, "Signature")
     signature = _lxml_etree.tostring(signature_el, encoding="unicode") if signature_el is not None else None
 
@@ -1206,6 +1221,11 @@ def loads(xml_text: Union[str, bytes]) -> LoadedMaiml:
     disables external entity resolution and network access (see
     pymaiml._xml_security.make_untrusted_input_parser()) rather than
     relying on lxml's current defaults.
+
+    The returned root's document.signature (when the input carried a
+    <Signature>) is a re-serialization of that subtree, not a byte-for-
+    byte slice of the input -- see _read_document()'s docstring for why
+    this matters if you intend to verify the signature against it.
     """
     data = xml_text.encode("utf-8") if isinstance(xml_text, str) else xml_text
     root_el = _lxml_etree.fromstring(data, parser=make_untrusted_input_parser())
