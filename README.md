@@ -501,10 +501,9 @@ GitHub Pages Actionsデプロイ方式(`actions/upload-pages-artifact` +
 リポジトリでGitHub Pagesを初めて使う場合は、Settings > Pages >
 Build and deployment > Source を **GitHub Actions** に設定してください
 (この一度だけの設定はGitHub Pagesの仕様上、人が行う必要があり、
-ワークフローからは自動化できません)。設定後は
-https://maiml-library.github.io/PyMaiML/ で閲覧でき、以降は`main`への
-push/mergeのたびに完全自動で更新されます(このリポジトリではまだこの
-設定を行っていません)。
+ワークフローからは自動化できません)。このリポジトリではすでに設定済みで、
+https://maiml-library.github.io/PyMaiML/ で閲覧できます。以降は`main`への
+push/mergeのたびに完全自動で更新されます。
 
 ## テスト
 

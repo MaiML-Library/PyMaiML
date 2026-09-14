@@ -34,6 +34,13 @@ MaiML-Library organization の方針により、MaiML仕様(業務ルール・�
 
 ## [Unreleased]
 
+- **README.mdのGitHub Pages案内から、実態と食い違っていた記述を修正しました。**
+  「このリポジトリではまだこの設定を行っていません」という一文が残ったまま
+  でしたが、https://maiml-library.github.io/PyMaiML/ は実際にはすでに公開
+  済み(Settings > Pages > SourceがGitHub Actionsに設定済み)であることを
+  確認したため、「すでに設定済みで、閲覧できます」という記述に更新しました。
+  コード変更はなく、ドキュメントのみの修正です。
+
 - **同梱XSD(`pymaiml/schema/MaiML-Schema-1_0/`)の再配布条件を明文化しました。**
   これらのXSDファイルはJAIMA(日本分析機器工業会)の第三者著作物であり、
   無改変での再配布は許諾されていますが改変は許諾されていません。この
