@@ -34,6 +34,20 @@ MaiML-Library organization の方針により、MaiML仕様(業務ルール・�
 
 ## [Unreleased]
 
+- **同梱XSD(`pymaiml/schema/MaiML-Schema-1_0/`)の再配布条件を明文化しました。**
+  これらのXSDファイルはJAIMA(日本分析機器工業会)の第三者著作物であり、
+  無改変での再配布は許諾されていますが改変は許諾されていません。この
+  制約を`pymaiml/schema/MaiML-Schema-1_0/NOTICE`(新規)へ明記し、
+  `README.md`(該当箇所・ライセンス節)と`CONTRIBUTING.md`(スキーマ
+  更新手順の先頭)からも参照するようにしました。あわせて、`maiml.xsd`/
+  `maiml-core.xsd`/`maiml-document.xsd`/`maiml-property.xsd`/
+  `xenc-schema.xsd`の5本が(`<Signature>`/`<EncryptedData>`検証のため)
+  既に`xs:import`を追記された改変版であることを、この制約と矛盾する
+  **既知の・未解消の逸脱**として明記しました。今回はこの5本を元に
+  戻さず維持する判断としましたが、今後の追加改変は行わない方針です。
+  コード変更はなく、ドキュメント(NOTICE新規作成・README.md・
+  CONTRIBUTING.md)のみの追記です。
+
 - **署名済みMaiMLファイルの保存に関するルールを明文化しました。**
   署名済みMaiMLを保存する際は、XMLの再整形(pretty print)・コメント削除・
   不要な空白削除など、署名対象XMLの正準化結果を変化させる処理を行っては

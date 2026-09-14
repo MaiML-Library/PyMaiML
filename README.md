@@ -196,6 +196,14 @@ pip install --no-deps -e .
   > 同じ差分を適用した同一内容のコピーを保持しています(CONTRIBUTING.md
   > 参照)。
   >
+  > 同梱のXSD自体はJAIMAの著作物であり、**無改変での再配布は許諾されて
+  > いますが、改変は許諾されていません**(詳細は
+  > [`pymaiml/schema/MaiML-Schema-1_0/NOTICE`](pymaiml/schema/MaiML-Schema-1_0/NOTICE)
+  > を参照)。上記5本の`xs:import`追記は、この制約を記録するより前に
+  > 行われた**既知の・未解消の逸脱**です。今回はいったん維持しますが、
+  > 新たな改変は追加しないでください。追加のスキーマ補完が必要な場合は
+  > 読み込み時にメモリ上で補う方式を優先してください。
+  >
 - `pymaiml.builders` -- オブジェクトツリーを手で組み立てる際の定型作業を
   減らすヘルパー群。`IdFactory`(id/uuidの重複しない採番。
   `reserve()`/`from_existing_ids()`で既存ファイル読み込み後のid衝突を
@@ -511,6 +519,12 @@ data/eventLogを追加するユースケースの実際の流れを含む)を検
 ## ライセンス
 
 Apache-2.0。詳細は[LICENSE](LICENSE)を参照してください。
+
+ただし`pymaiml/schema/MaiML-Schema-1_0/`配下のXSDファイルはJAIMAの
+第三者著作物であり、上記のApache-2.0ライセンスの対象外です。再配布・
+改変に関する条件は
+[`pymaiml/schema/MaiML-Schema-1_0/NOTICE`](pymaiml/schema/MaiML-Schema-1_0/NOTICE)
+を参照してください。
 
 ## Contributing
 
