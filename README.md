@@ -11,14 +11,17 @@ Pythonから扱うためのSDKです。
 ある [MaiML-Domain](https://github.com/MaiML-Library/MaiML-Domain)
 (`maiml_domain`パッケージ)の上に構築されています。
 
-- `maiml_domain`: XSDに対応するデータクラス群を提供する、依存ライブラリ
-  ゼロの基盤パッケージ。ただし「純粋なデータモデル」とはいえ完全に無検証
+- `maiml_domain`([MaiML-Domain](https://github.com/MaiML-Library/MaiML-Domain)):
+  JIS K 0200 / MaiML XSDに対応する、言語SDK共通のドメインモデル。MaiMLの
+  構造・型・ローカル制約を表現する。依存ライブラリゼロの基盤パッケージ。
+  ただし「純粋なデータモデル」とはいえ完全に無検証
   ではなく、**XSD単体(1つのcomplexType定義)を見るだけで機械的に判断できる
   制約**(`minOccurs`/`maxOccurs`、`xs:choice`の排他性、required属性、
   `simpleType`の字句上の制約など)はコンストラクタが検証し、違反時には
   `ValueError`/`TypeError`を送出します。XMLシリアライズは持ちません。
-- `pymaiml`(このリポジトリ): `maiml_domain`を依存パッケージ
-  として取り込み、その上に以下を実装する層。
+- `pymaiml`(このリポジトリ): MaiML-Domainを基盤として、MaiML文書の
+  読み書き、検証、検索、構築、意味的操作を提供するPython SDK。
+  `maiml_domain`を依存パッケージとして取り込み、その上に以下を実装する層。
   - `.maiml`ファイルとの相互変換(シリアライズ/デシリアライズ)
   - **複数要素・複数セクションをまたいで初めて判断できる検証**
     (`id`/`ref`の整合性、`ref`参照先の型チェック、
