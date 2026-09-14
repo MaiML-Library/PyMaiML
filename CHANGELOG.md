@@ -34,12 +34,32 @@ MaiML-Library organization の方針により、MaiML仕様(業務ルール・�
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-09-14
+
+- **依存パッケージ`maiml-domain`のバージョン指定を`v0.2.0`から
+  `v0.3.0`へ更新しました。** MaiML-Domain側のv0.3.0は、これまで
+  無検証で構築できていた値を拒否するようになる破壊的変更(xs:decimal
+  非有限値の拒否、xs:ID/IDREF/QName/languageのローカルな字句検証の
+  追加、`UncertaintyBaseType.key`へのQName検証適用、`NCNAME_PATTERN`の
+  astral-plane完全対応)であり、`CONTRIBUTING.md`の方針(依存先の
+  バージョンを上げること自体もこのSDKにとっての変更として扱う)に
+  従い、この更新を本リポジトリの`0.2.0`リリースへ含めました。
+  新しいmaiml-domainに対して`pytest`(177件)を実行し、既存のテストが
+  すべて通ることを確認済みです。
+
 - **README.mdのGitHub Pages案内から、実態と食い違っていた記述を修正しました。**
   「このリポジトリではまだこの設定を行っていません」という一文が残ったまま
   でしたが、https://maiml-library.github.io/PyMaiML/ は実際にはすでに公開
   済み(Settings > Pages > SourceがGitHub Actionsに設定済み)であることを
   確認したため、「すでに設定済みで、閲覧できます」という記述に更新しました。
   コード変更はなく、ドキュメントのみの修正です。
+
+- **README.mdの「MaiML-Domainとの関係」節の記載を更新しました。**
+  `maiml_domain`/`pymaiml`それぞれの紹介文の冒頭に、両者の役割を一文で
+  説明する文章(「JIS K 0200 / MaiML XSDに対応する、言語SDK共通の
+  ドメインモデル」「MaiML-Domainを基盤として、MaiML文書の読み書き・検証・
+  検索・構築・意味的操作を提供するPython SDK」)を追加しました。既存の
+  技術的な説明部分はそのまま残しています。コード変更はありません。
 
 - **同梱XSD(`pymaiml/schema/MaiML-Schema-1_0/`)の再配布条件を明文化しました。**
   これらのXSDファイルはJAIMA(日本分析機器工業会)の第三者著作物であり、
