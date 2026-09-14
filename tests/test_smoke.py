@@ -1,6 +1,6 @@
 """
 Smoke test for the scaffold: confirms that maiml_domain -- declared in
-pyproject.toml as a git dependency pinned to MaiML-Domain's v0.1.0 tag -- is
+pyproject.toml as a git dependency pinned to MaiML-Domain's v0.3.0 tag -- is
 actually installed and importable alongside pymaiml itself.
 
 Run with:
@@ -17,4 +17,4 @@ def test_maiml_domain_is_importable():
 
 
 def test_pymaiml_package_has_version():
-    assert pymaiml.__version__ == "0.1.0"
+    assert pymaiml.__version__ == "0.2.0"

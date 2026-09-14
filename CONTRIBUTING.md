@@ -158,7 +158,7 @@ XSDを更新する際は、以下を順に確認してください。
 現在`pyproject.toml`の`dependencies`は、開発段階として
 
 ```
-"maiml-domain @ git+https://github.com/MaiML-Library/MaiML-Domain.git@v0.2.0"
+"maiml-domain @ git+https://github.com/MaiML-Library/MaiML-Domain.git@v0.3.0"
 ```
 
 というdirect reference(git+URLでタグ固定)依存にしています。これは
