@@ -14,23 +14,29 @@ Pythonから扱うためのSDKです。
 - `maiml_domain`([MaiML-Domain](https://github.com/MaiML-Library/MaiML-Domain)):
   JIS K 0200 / MaiML XSDに対応する、言語SDK共通のドメインモデル。MaiMLの
   構造・型・ローカル制約を表現する。依存ライブラリゼロの基盤パッケージ。
-  ただし「純粋なデータモデル」とはいえ完全に無検証
-  ではなく、**XSD単体(1つのcomplexType定義)を見るだけで機械的に判断できる
-  制約**(`minOccurs`/`maxOccurs`、`xs:choice`の排他性、required属性、
-  `simpleType`の字句上の制約など)はコンストラクタが検証し、違反時には
-  `ValueError`/`TypeError`を送出します。XMLシリアライズは持ちません。
+  ただし「純粋なデータモデル」とはいえ完全に無検証ではなく、
+  **単一のDomainフィールドまたは単一オブジェクトのみから判定でき、XML
+  namespace contextや他オブジェクトとの関係を必要としない制約**
+  (`minOccurs`/`maxOccurs`、`xs:choice`の排他性、required属性、
+  `xs:ID`/`xs:IDREF`/`xs:QName`/`xs:language`などsimpleTypeの字句上の
+  制約、xs:decimalの非有限値拒否など)はコンストラクタが検証し、違反時
+  には`ValueError`/`TypeError`を送出します。詳細な責務区分はMaiML-Domain
+  自身のREADME([バリデーションの範囲](https://github.com/MaiML-Library/MaiML-Domain#バリデーションの範囲)節)
+  を参照してください。XMLシリアライズは持ちません。
 - `pymaiml`(このリポジトリ): MaiML-Domainを基盤として、MaiML文書の
   読み書き、検証、検索、構築、意味的操作を提供するPython SDK。
   `maiml_domain`を依存パッケージとして取り込み、その上に以下を実装する層。
   - `.maiml`ファイルとの相互変換(シリアライズ/デシリアライズ)
-  - **複数要素・複数セクションをまたいで初めて判断できる検証**
-    (`id`/`ref`の整合性、`ref`参照先の型チェック、
-    `lifecycle:transition="complete"`の必須化など、MaiML AI Common
-    Specificationの業務ルール検証)
+  - **namespaceの解決、idの文書内一意性、IDREFの参照先解決、その他の
+    複数要素・複数セクションをまたいで初めて判断できる検証**
+    (`ref`参照先の型チェック、`lifecycle:transition="complete"`の
+    必須化など、MaiML AI Common Specificationの業務ルール検証を含む)
   - オブジェクトツリーを組み立てやすくする高レベルAPI
 
-つまり境界線は「1つのcomplexType定義だけを見て判定できるか、複数要素を
-またいで初めて判定できるか」で引いています。前者は`maiml_domain`のコンス
+つまり境界線は「単一のDomainフィールドまたは単一オブジェクトのみから
+判定できるか、XML namespace contextや他オブジェクトとの関係を必要とする
+か」で引いています(MaiML-Domain側の`MaiML_Domain_XSD_builtin_validation_
+policy.md`で確定した方針と共通の基準です)。前者は`maiml_domain`のコンス
 トラクタが即座に拒否すべき制約、後者は`pymaiml.validation.validate()`が
 受け持つ制約です。新しい検証ロジックをどちらに実装すべきか迷ったら、まず
 この基準に照らして判断してください。
@@ -96,6 +102,13 @@ pip install --no-deps -e .
 使ってください。
 
 ## モジュール構成
+
+`1.0.0`以降、ここに挙げる4モジュール(`serialization`/`validation`/
+`builders`/`query`)のうちアンダースコアで始まらない関数・クラスが
+SemVer互換性保証の対象になります(名前がアンダースコアで始まる
+モジュール・関数は対象外です)。保証範囲の詳細は
+CONTRIBUTING.mdの「公開APIの範囲(`1.0.0`到達時のSemVer保証対象)」節
+を参照してください。
 
 - `pymaiml.serialization` -- `maiml_domain`のオブジェクトツリーと実際の
   `.maiml` XMLとの相互変換。書き出し(`dumps()`/`dump()`)・読み込み

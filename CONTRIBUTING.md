@@ -176,26 +176,89 @@ PyPIへのアップロードもこの形式のままでは拒否されます(dis
 
 公開する際は、次の順序で対応してください。
 
-1. **`MaiML-Domain`を先にPyPIへ公開する。** `pymaiml`が依存する具体的な
-   バージョン範囲を確定させるため、必ずこちらを先に公開します。
+1. **`MaiML-Domain`が`1.0.0`に到達し、PyPIへ公開されるのを待つ。**
+   `MaiML-Domain`は`CHANGELOG.md`冒頭のバージョニングポリシーにより、
+   `0.y.z`の間はマイナー`y`の変更が破壊的変更を意味します。この段階で
+   `pymaiml-domain>=0.x,<0.(x+1)`のような通常のバージョン範囲指定に
+   切り替えても、結局マイナーバージョンが上がるたびに範囲を書き換える
+   必要が生じ、実質的に現在のgitタグ固定と安定性が変わりません。
+   `1.0.0`以降はSemVer本来の保証(破壊的変更はメジャー`X`のみで起きる)
+   が働くため、切り替えは`MaiML-Domain`が`1.0.0`(またはそれ以降の
+   `1.y.z`)をPyPIへ公開してから行います。
 2. **`pyproject.toml`の`dependencies`を通常のバージョン指定へ書き換える。**
    ```toml
    dependencies = [
-       "maiml-domain>=0.2,<0.3",
+       "maiml-domain>=1.0,<2.0",
        "lxml>=4.9",
    ]
    ```
-   のように、公開されたバージョンに対する範囲指定へ置き換えます
+   のように、メジャーバージョン`1`全体を許容する範囲指定へ置き換えます
    (`pyproject.toml`内に、この置き換え後の形をコメントで併記して
-   あります)。バージョン範囲の上限は、`MaiML-Domain`側の
-   `CHANGELOG.md`冒頭のバージョニングポリシー(破壊的変更でマイナー
-   `y`を上げる方針)に合わせて、常に現在追従しているマイナーバージョン
-   までに絞ってください。
+   あります)。上限をメジャーバージョン単位(`<2.0`)に緩められるのは、
+   `1.0.0`以降は破壊的変更が必ずメジャーバージョンアップを伴うことが
+   SemVerとして保証されるためです。
 3. **`pymaiml`自体をPyPIへ公開する。** 1・2を終えてから公開します。
+   このタイミングでは`pymaiml`自身も`1.0.0`への到達(公開APIの安定化)
+   を検討してください。対象範囲は本ファイルの「公開APIの範囲」節を
+   参照してください。
 
 なお、この制約は`pymaiml`自身がPyPIへ公開する側になった場合の話であり、
 `MaiML-Domain`を先にGitHubのタグ経由で追従する現在の開発フローそのものを
 変える必要はありません。
+
+## 公開APIの範囲(`1.0.0`到達時のSemVer保証対象)
+
+`1.0.0`以降、本リポジトリの`CHANGELOG.md`冒頭のバージョニングポリシー
+(破壊的変更でメジャー`X`を上げる)が対象とする「公開API」の範囲を、
+ここで確定させます。将来`1.0.0`を切る際に、この節を見直した上でリリース
+してください。
+
+**SemVer保証の対象(公開API)**
+
+- `pymaiml.__version__`
+- `pymaiml`直下でアンダースコアなしのモジュール名を持つ4モジュールの
+  トップレベルに定義された、アンダースコアで始まらない関数・クラス・
+  そのpublicなメソッド/属性:
+  - `pymaiml.builders`(`IdFactory`/`XsiTypeRegistry`/`infer_property`/
+    `infer_content`/`new_complete_event`/`InsertionValue`/
+    `create_instance`/`create_instances`)
+  - `pymaiml.query`(`get_uuids`/`get_keys`/`get_namespaces`/
+    `get_insertion_uris`/`get_templates`/`get_instances`)
+  - `pymaiml.serialization`(`dumps`/`dump`/`LoadedMaiml`/`loads`/`load`)
+  - `pymaiml.validation`(`Finding`/`ValidationResult`/`validate`)
+- 上記関数・メソッドが送出する**例外の型**(`ValueError`/`TypeError`
+  など)と、送出される**条件**。
+
+**SemVer保証の対象外**
+
+- 名前がアンダースコアで始まるモジュール(`pymaiml._xsi_registry`/
+  `pymaiml._xml_security`など)、および公開モジュール内のアンダースコア
+  始まりの関数・メソッド・属性。これらは実装の都合で予告なく変更・削除
+  されることがあります。
+- 例外メッセージの**文言そのもの**。デバッグ・診断のために改善される
+  ことがあり、文言の変更は破壊的変更として扱いません(例外の型と送出
+  条件のみが保証対象です)。
+- `pymaiml/schema/MaiML-Schema-1_0/`以下に同梱しているXSD/NOTICEファイル
+  の内部レイアウト(ファイル名・ディレクトリ構成)。これは実装の詳細で
+  あり、`pymaiml.validation.validate()`の入出力仕様のみが保証対象です。
+  MaiML-Schema-1_0自体の改版に伴う内容変更は、通常の互換性ポリシーに
+  従い判断します。
+- 依存パッケージ`maiml_domain`が公開するクラス・関数(`maiml_domain`が
+  再エクスポートされていても、これは基盤パッケージのAPIです)。
+  `maiml_domain`自体の互換性は[MaiML-Domainリポジトリ](https://github.com/MaiML-Library/MaiML-Domain)
+  自身のバージョニングポリシーに従います。ただし、`maiml_domain`の
+  破壊的変更を取り込む(依存バージョンを上げる)ことで`pymaiml`の
+  公開APIの挙動が変わる場合は、本リポジトリの破壊的変更として扱います
+  (「依存先である`maiml_domain`のバージョンを上げること自体もSDKに
+  とっての変更として扱う」という、本ファイル冒頭寄りの既存の運用方針
+  のとおりです)。
+- CLIコマンド。現時点で本パッケージはCLIエントリポイントを提供して
+  いません(将来追加する場合は、この節を更新してから対象に含めて
+  ください)。
+
+新しい公開関数・クラスを追加する、または上記一覧にある関数・クラスの
+シグネチャ・戻り値の型・例外条件を変更する際は、この一覧をあわせて
+更新してください。
 
 ## XML Signature(電子署名)の扱い
 

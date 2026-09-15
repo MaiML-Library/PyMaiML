@@ -11,7 +11,7 @@ requires-python = ">=3.9"
 license = {text = "Apache-2.0"}
 authors = [{name = "MaiML-Library"}]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: Apache Software License",
@@ -27,11 +27,16 @@ classifiers = [
 # ままでは拒否されます。開発段階(タグ固定によるgit依存)では`main`追従より
 # ずっと安全なので現状のままにしていますが、公開時は以下の手順を踏んで
 # ください(詳しくはCONTRIBUTING.mdの「PyPI公開前の対応」を参照)。
-#   1. MaiML-DomainをPyPIに先に公開する。
+#   1. MaiML-Domainが1.0.0に到達し、PyPIへ公開されるのを待つ。
+#      MaiML-Domainは0.y.zの間、マイナー`y`の変更が破壊的変更を意味する
+#      (CHANGELOG.mdのバージョニングポリシー参照)ため、この段階で通常の
+#      バージョン範囲を指定しても実質的にタグ固定と変わらず、ここで
+#      得たい安定性が得られない。1.0.0以降のSemVer本来の保証
+#      (破壊的変更はメジャー`X`のみで起きる)が始まってから切り替える。
 #   2. 下記dependenciesを次の形に書き換える(コメントアウトを外して
 #      有効化し、上のgit+URL行を削除する):
 #        dependencies = [
-#            "maiml-domain>=0.2,<0.3",
+#            "maiml-domain>=1.0,<2.0",
 #            "lxml>=4.9",
 #        ]
 #   3. その後にPyMaiML自体をPyPIへ公開する。
@@ -56,4 +61,4 @@ Repository = "https://github.com/MaiML-Library/PyMaiML"
 include = ["pymaiml*"]
 
 [tool.setuptools.package-data]
-pymaiml = ["schema/MaiML-Schema-1_0/*.xsd", "schema/MaiML-Schema-1_0/*.txt"]
+pymaiml = ["schema/MaiML-Schema-1_0/*.xsd", "schema/MaiML-Schema-1_0/*.txt", "schema/MaiML-Schema-1_0/NOTICE"]

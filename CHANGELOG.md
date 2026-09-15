@@ -36,6 +36,38 @@ MaiML-Library organization の方針により、MaiML仕様(業務ルール・�
 
 ## [0.2.0] - 2026-09-14
 
+- **`1.0.0`公開に向けた準備を4点行いました(まだ`1.0.0`へは上げて
+  いません)。**
+  - 同梱XSDの再配布条件(NOTICE)を明記した`NOTICE`ファイルが、実際の
+    wheelには**含まれていなかった**ことが判明したため、
+    `pyproject.toml`の`[tool.setuptools.package-data]`へ明示的に
+    追加しました。修正前後で`python -m build`した実際のwheelの中身を
+    確認し、修正後は`NOTICE`がソースとバイト単位で一致した状態で
+    含まれることを検証済みです。
+  - `maiml-domain`をdirect reference(git+URLタグ固定)から通常の
+    バージョン範囲指定へ切り替える計画を、`MaiML-Domainが1.0.0へ
+    到達してから`(0.y.zの間はマイナー変更が破壊的変更を意味し、
+    通常のバージョン範囲では実質タグ固定と変わらないため)に確定し、
+    `pyproject.toml`のコメントと`CONTRIBUTING.md`の「PyPI公開前の
+    対応」節を書き換えました(範囲は`maiml-domain>=0.2,<0.3`のような
+    マイナー単位ではなく`>=1.0,<2.0`のメジャー単位に変更)。
+  - `1.0.0`到達時にSemVer互換性保証の対象となる公開API範囲を
+    `CONTRIBUTING.md`へ新設(「公開APIの範囲」節: `builders`/
+    `query`/`serialization`/`validation`の4モジュールの非
+    アンダースコア始まり要素が対象、`maiml_domain`自体のAPIや
+    例外メッセージ文言などは対象外)し、README.mdの「モジュール
+    構成」からも参照するようにしました。
+  - `pyproject.toml`の`Development Status`分類子を`3 - Alpha`から
+    `4 - Beta`へ更新しました(`Production/Stable`は実際に`1.0.0`を
+    切ってから使う分類として温存しています)。あわせて
+    README.mdの「MaiML-Domainとの関係」節の責務境界の説明文言を、
+    MaiML-Domain側README([バリデーションの範囲](https://github.com/MaiML-Library/MaiML-Domain#バリデーションの範囲)節)
+    の「単一のDomainフィールドまたは単一オブジェクトのみから判定でき、
+    XML namespace contextや他オブジェクトとの関係を必要としない
+    制約」という確定済みの基準に合わせて修正しました(旧文言は
+    「1つのcomplexType定義だけを見て判定できるか」という、より粗い
+    基準のままでした)。
+
 - **リリース前レビューで見つかった、バージョン文字列・タグ参照の
   同期漏れを修正しました。** `pyproject.toml`のversionを`0.2.0`へ
   上げた際、`pymaiml/__init__.py`の`__version__`(`0.1.0`のまま)と、
