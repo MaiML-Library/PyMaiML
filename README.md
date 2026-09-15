@@ -52,54 +52,40 @@ policy.md`で確定した方針と共通の基準です)。前者は`maiml_domai
 ## インストール
 
 ```bash
-pip install -e ".[dev]"
+pip install pymaiml
 ```
 
-`pyproject.toml`の`dependencies`に`maiml-domain`がGit経由の依存として
-指定されているため、`pip install`時に自動的に
-`https://github.com/MaiML-Library/MaiML-Domain.git`の`v0.3.0`タグから
+`maiml-domain`はPyPI上のバージョン範囲指定(`maiml-domain>=1.0,<2.0`)
+として依存に含まれているため、`pip install`時に自動的にPyPIから
 インストールされます。
 
 ```toml
 dependencies = [
-    "maiml-domain @ git+https://github.com/MaiML-Library/MaiML-Domain.git@v0.3.0",
+    "maiml-domain>=1.0,<2.0",
 ]
 ```
 
-### なぜ`main`ブランチではなく特定のタグを指定するのか
+ソースからの開発用インストールは次の通りです。
 
-MaiML-Domainを`main`ブランチのまま参照すると、Domain側の将来の変更
-(仕様追加・破壊的変更含む)がこちらに無断で流れ込んでしまいます。
-バージョンタグ(`v0.3.0`など)に固定し、Domain側を更新したいときに明示的に
-このバージョン指定を上げる、という運用にしてください。Domain側の
-`CHANGELOG.md`と合わせて確認すると、何が変わったか追跡しやすくなります。
+```bash
+pip install -e ".[dev]"
+```
 
 ### ローカルでMaiML-Domainと同時に開発する場合
 
 Domain側とSDK側を手元で同時に編集しながら動かしたい場合は、兄弟フォルダ
 としてクローンした上でeditableインストールに切り替えると便利です。
 
-**`pip install -e ../MaiML-Domain`の後に`pip install -e ".[dev]"`を続けて
-実行しないでください。** `dependencies`の
-`maiml-domain @ git+...@v0.3.0`はdirect URL指定であり、pipは既存の
-editableインストールで要件が満たされているとは判断しません。そのため
-2つ目のコマンドが1つ目で入れたeditable版を**エラーを出さずに**
-アンインストールし、gitタグ`v0.3.0`から取得した固定版に静かに差し替えて
-しまいます(Domain側を編集しても反映されない状態に陥り、気づきにくい
-のが厄介な点です)。代わりに`--no-deps`を使い、依存(`lxml`/`pytest`)は
-個別にインストールしてください。
-
 ```bash
 pip install -e ../MaiML-Domain
-pip install "lxml>=4.9" pytest
-pip install --no-deps -e .
+pip install -e ".[dev]"
 ```
 
-この手順なら`pyproject.toml`の変更は不要で、両方がeditableのまま
-保たれます(`pip show maiml-domain`の`Location`がクローン先のパスに
-なっていることで確認できます)。ただし、CI/リリースビルドでは
-必ず上記のGit+タグ指定の依存関係(`pip install -e ".[dev]"`)を
-使ってください。
+`dependencies`が通常のバージョン範囲指定(`maiml-domain>=1.0,<2.0`)に
+なったため、以前のdirect reference(git+URL)指定の頃と異なり、この
+順序で実行してもeditableインストールしたMaiML-Domainがpipによって
+勝手に上書きされることはありません(`pip show maiml-domain`の
+`Location`がクローン先のパスになっていることで確認できます)。
 
 ## モジュール構成
 

@@ -153,65 +153,46 @@ XSDを更新する際は、以下を順に確認してください。
 扱います)、破壊的変更かどうかに応じて`CHANGELOG.md`冒頭のバージョニング
 ポリシーに従ってバージョンを上げてください。
 
-## PyPI公開前の対応
+## PyPI公開への移行(完了)
 
-現在`pyproject.toml`の`dependencies`は、開発段階として
+開発初期は`pyproject.toml`の`dependencies`を
 
 ```
-"maiml-domain @ git+https://github.com/MaiML-Library/MaiML-Domain.git@v0.3.0"
+"maiml-domain @ git+https://github.com/MaiML-Library/MaiML-Domain.git@vX.Y.Z"
 ```
 
-というdirect reference(git+URLでタグ固定)依存にしています。これは
-`main`ブランチ追従(再現性なし)よりはるかに安全なので、開発中はこのまま
-で問題ありません。
+というdirect reference(git+URLでタグ固定)依存にしていました。これは
+`main`ブランチ追従(再現性なし)よりは安全でしたが、PyPAの仕様
+(PEP 508の"Direct References"節、およびPyPIのdirect reference依存に
+関する方針)により、public index serverはアップロードされた
+distributionの依存関係にdirect referenceを含めることを許可すべきでは
+ないとされており、この形式のままではPyPIへアップロードできません
+(distributionが外部の任意コードを取り込めてしまい、index server側の
+検証をバイパスできてしまうため)。
 
-ただし本パッケージをPyPI等のpublic indexへ公開する場合は、この形式の
-ままではアップロードできません。PyPAの仕様(PEP 508の"Direct
-References"節、およびPyPIのdirect reference依存に関する方針)では、
-public index serverはアップロードされたdistributionの依存関係に
-direct referenceを含めることを許可すべきではないとされており、実際
-PyPIへのアップロードもこの形式のままでは拒否されます(distributionが
-外部の任意コードを取り込めてしまい、index server側の検証をバイパス
-できてしまうため)。
+`MaiML-Domain`が`1.0.0`に到達しPyPIへ公開されたことを受けて、以下の
+順序で移行済みです。
 
-公開する際は、次の順序で対応してください。
+1. `MaiML-Domain`が`1.0.0`に到達し、PyPIへ公開されるのを待った。
+   `0.y.z`の間はマイナー`y`の変更が破壊的変更を意味するため、この段階
+   で通常のバージョン範囲指定に切り替えても実質的にgitタグ固定と安定性
+   が変わらなかった。`1.0.0`以降はSemVer本来の保証(破壊的変更はメジャー
+   `X`のみで起きる)が働くため、この到達を待ってから切り替えた。
+2. `pyproject.toml`の`dependencies`を`maiml-domain>=1.0,<2.0`という、
+   メジャーバージョン`1`全体を許容する通常のバージョン範囲指定へ
+   書き換えた。
+3. `pymaiml`自体も`1.0.0`として、本リポジトリのPyPI公開の準備を行った
+   (対象範囲は本ファイルの「公開APIの範囲」節を参照)。
 
-1. **`MaiML-Domain`が`1.0.0`に到達し、PyPIへ公開されるのを待つ。**
-   `MaiML-Domain`は`CHANGELOG.md`冒頭のバージョニングポリシーにより、
-   `0.y.z`の間はマイナー`y`の変更が破壊的変更を意味します。この段階で
-   `pymaiml-domain>=0.x,<0.(x+1)`のような通常のバージョン範囲指定に
-   切り替えても、結局マイナーバージョンが上がるたびに範囲を書き換える
-   必要が生じ、実質的に現在のgitタグ固定と安定性が変わりません。
-   `1.0.0`以降はSemVer本来の保証(破壊的変更はメジャー`X`のみで起きる)
-   が働くため、切り替えは`MaiML-Domain`が`1.0.0`(またはそれ以降の
-   `1.y.z`)をPyPIへ公開してから行います。
-2. **`pyproject.toml`の`dependencies`を通常のバージョン指定へ書き換える。**
-   ```toml
-   dependencies = [
-       "maiml-domain>=1.0,<2.0",
-       "lxml>=4.9",
-   ]
-   ```
-   のように、メジャーバージョン`1`全体を許容する範囲指定へ置き換えます
-   (`pyproject.toml`内に、この置き換え後の形をコメントで併記して
-   あります)。上限をメジャーバージョン単位(`<2.0`)に緩められるのは、
-   `1.0.0`以降は破壊的変更が必ずメジャーバージョンアップを伴うことが
-   SemVerとして保証されるためです。
-3. **`pymaiml`自体をPyPIへ公開する。** 1・2を終えてから公開します。
-   このタイミングでは`pymaiml`自身も`1.0.0`への到達(公開APIの安定化)
-   を検討してください。対象範囲は本ファイルの「公開APIの範囲」節を
-   参照してください。
+今後`MaiML-Domain`が`2.0.0`など次のメジャーバージョンへ進んだ場合は、
+`dependencies`の範囲指定(`<2.0`の部分)を明示的に見直してから
+バージョンを上げてください(自動的には追従しません)。
 
-なお、この制約は`pymaiml`自身がPyPIへ公開する側になった場合の話であり、
-`MaiML-Domain`を先にGitHubのタグ経由で追従する現在の開発フローそのものを
-変える必要はありません。
-
-## 公開APIの範囲(`1.0.0`到達時のSemVer保証対象)
+## 公開APIの範囲(`1.0.0`のSemVer保証対象)
 
 `1.0.0`以降、本リポジトリの`CHANGELOG.md`冒頭のバージョニングポリシー
 (破壊的変更でメジャー`X`を上げる)が対象とする「公開API」の範囲を、
-ここで確定させます。将来`1.0.0`を切る際に、この節を見直した上でリリース
-してください。
+ここで確定させます。
 
 **SemVer保証の対象(公開API)**
 
