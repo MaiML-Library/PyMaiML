@@ -52,6 +52,12 @@ Known limitations (documented rather than silently guessed at):
     docstring for why. If you need a signed output, sign the bytes dumps()
     produces with a dedicated external tool, after
     dumping, not before.
+  - The original XML float/double value lexeme is retained by the SDK for
+    unchanged property/content objects returned by loads(). The Domain still
+    stores Python floats; new/copied objects and changed values are formatted
+    from their current numeric values. This is not a guarantee of complete
+    XML byte/lexical preservation or preservation of numeric precision beyond
+    the Domain's existing numeric representation.
   - loads() picks out only the specific XSD elements/attributes it knows
     about; it does not model XML comments or processing instructions at
     all. A load()/dump() round trip therefore silently drops any comments
@@ -66,11 +72,13 @@ from __future__ import annotations
 import base64
 import binascii
 import inspect
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Union
+from weakref import WeakKeyDictionary
 from xml.dom import minidom
 from xml.etree import ElementTree as ET
 
@@ -91,6 +99,50 @@ __all__ = ["dumps", "dump", "loads", "load", "LoadedMaiml"]
 # scalar value formatting
 # ---------------------------------------------------------------------------
 
+# The Domain deliberately stores float/double values as Python numbers.
+# Keep source lexemes in the SDK, attached to the lifetime of the ORIGINAL
+# property/content object without adding fields to the strict Domain model.
+# A snapshot guards against re-emitting stale text after an edit. Copies or
+# newly constructed objects have no source lexeme and use normal formatting.
+_FLOAT_LEXEMES = WeakKeyDictionary()
+_FLOAT_TOKEN = re.compile(r"(?:[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|INF|-INF|NaN)\Z")
+
+
+def _is_float_type(xsi_type: str) -> bool:
+    return "float" in xsi_type.lower() or "double" in xsi_type.lower()
+
+
+def _float_snapshot(value):
+    # float.hex() distinguishes signed zeros, while also making NaN
+    # comparable. Include the Python type to detect float -> int edits.
+    return (type(value), value.hex() if isinstance(value, float) else value)
+
+
+def _remember_float_lexeme(obj, xsi_type, text):
+    if not _is_float_type(xsi_type):
+        return
+    tokens = text.split()
+    if not tokens or not all(_FLOAT_TOKEN.fullmatch(t) for t in tokens):
+        return
+    if hasattr(obj, "values"):
+        snapshot = tuple(_float_snapshot(v) for v in obj.values)
+    else:
+        snapshot = _float_snapshot(obj.value)
+    _FLOAT_LEXEMES[obj] = (snapshot, text)
+
+
+def _original_float_lexeme(obj):
+    entry = _FLOAT_LEXEMES.get(obj)
+    if entry is None:
+        return None
+    snapshot, text = entry
+    if hasattr(obj, "values"):
+        current = tuple(_float_snapshot(v) for v in obj.values)
+    else:
+        current = _float_snapshot(obj.value)
+    return text if current == snapshot else None
+
+
 def _format_value(value, xsi_type: str) -> str:
     """Render a single Python value as MaiML XML text, per its xsi:type."""
     if isinstance(value, (bytes, bytearray)):
@@ -105,6 +157,11 @@ def _format_value(value, xsi_type: str) -> str:
         return "true" if value else "false"
     if isinstance(value, datetime):
         return value.isoformat()
+    if isinstance(value, float) and _is_float_type(xsi_type):
+        if math.isnan(value):
+            return "NaN"
+        if math.isinf(value):
+            return "-INF" if value < 0 else "INF"
     return str(value)
 
 
@@ -164,13 +221,18 @@ def _write_property_or_content(parent_el: ET.Element, obj, tag: Optional[str] = 
     if obj.description is not None:
         ET.SubElement(el, "description").text = obj.description
 
+    original = _original_float_lexeme(obj) if _is_float_type(xsi_type) else None
     if hasattr(obj, "values"):
         if obj.values:
-            text = " ".join(_format_value(v, xsi_type) for v in obj.values)
+            text = original if original is not None else " ".join(
+                _format_value(v, xsi_type) for v in obj.values
+            )
             ET.SubElement(el, "value").text = text
     elif hasattr(obj, "value"):
         if obj.value is not None:
-            ET.SubElement(el, "value").text = _format_value(obj.value, xsi_type)
+            ET.SubElement(el, "value").text = (
+                original if original is not None else _format_value(obj.value, xsi_type)
+            )
 
     for u in obj.uncertainties:
         _write_property_or_content(el, u, tag="uncertainty")
@@ -658,13 +720,29 @@ def dumps(
     """
     maiml_el = _build_maiml_element(root_obj, extra_namespaces=extra_namespaces)
 
-    rough = ET.tostring(maiml_el, encoding="unicode")
+    # XML parsers normalize literal CR characters to LF. Emit character
+    # references for CRs in text so an actual string value survives parsing.
+    rough = ET.tostring(maiml_el, encoding="unicode").replace("\r", "&#13;")
     rough = _dedupe_root_namespace_decls(rough)
     if not pretty:
         return '<?xml version="1.0" encoding="UTF-8"?>\n' + rough
 
-    pretty_xml = minidom.parseString(rough).toprettyxml(indent="  ")
-    pretty_xml = "\n".join(line for line in pretty_xml.split("\n") if line.strip())
+    dom = minidom.parseString(rough)
+    # Remove only pre-existing structural indentation, never blank lines in
+    # leaf text. EncryptedData fragments may already have indentation from
+    # a previous dump; otherwise each round trip would add more.
+    for element in dom.getElementsByTagName("*"):
+        if any(c.nodeType == c.ELEMENT_NODE for c in element.childNodes) and all(
+            c.nodeType != c.TEXT_NODE or not c.data.strip()
+            for c in element.childNodes
+        ):
+            for child in list(element.childNodes):
+                if child.nodeType == child.TEXT_NODE:
+                    element.removeChild(child)
+    pretty_xml = dom.toprettyxml(indent="  ")
+    # Do not filter whitespace-only lines: they may be part of a StringType
+    # value (including a value consisting entirely of whitespace).
+    pretty_xml = pretty_xml.replace("\r", "&#13;")
     pretty_xml = pretty_xml.split("\n", 1)[1]  # drop minidom's own XML declaration
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + pretty_xml
 
@@ -699,6 +777,15 @@ def _find_all(el, name):
     return [c for c in el if _local(c.tag) == name]
 
 
+def _character_text(el) -> str:
+    """Read simple-content character data, including tails after comments/PIs.
+
+    Actual comment/PI nodes are not part of the XML string value. Keep the
+    parser's entity-security policy intact; never expand entity nodes here.
+    """
+    return (el.text or "") + "".join(child.tail or "" for child in el)
+
+
 def _text_of(el, name) -> Optional[str]:
     """Text of the first `name` child, or None if that child is absent.
 
@@ -712,7 +799,7 @@ def _text_of(el, name) -> Optional[str]:
     child = _find(el, name)
     if child is None:
         return None
-    return child.text or ""
+    return _character_text(child)
 
 
 # ---------------------------------------------------------------------------
@@ -849,9 +936,9 @@ def _read_property_or_content(el):
     for child in children:
         name = _local(child.tag)
         if name == "description":
-            description = child.text or ""
+            description = _character_text(child)
         elif name == "value":
-            value_text = child.text if child.text is not None else ""
+            value_text = _character_text(child)
         elif name == "uncertainty":
             nested_uncertainties.append(_read_property_or_content(child))
         elif name == "property":
@@ -874,7 +961,10 @@ def _read_property_or_content(el):
         else:
             kwargs["value"] = _parse_scalar_text(value_text, xsi_type)
 
-    return cls(key=key, **kwargs)
+    obj = cls(key=key, **kwargs)
+    if value_text is not None:
+        _remember_float_lexeme(obj, xsi_type, value_text)
+    return obj
 
 
 # ---------------------------------------------------------------------------

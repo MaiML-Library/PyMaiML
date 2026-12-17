@@ -714,3 +714,75 @@ def test_dumps_no_longer_accepts_drop_stale_signature():
     root = _minimal_root_with_signature(None)
     with pytest.raises(TypeError):
         serialization.dumps(root, drop_stale_signature=object())
+
+
+@pytest.mark.parametrize("pretty", [False, True])
+@pytest.mark.parametrize("value", ["7.50e0", "00123", "true", " ABC  DEF ", "\n \n", "A\n\nB\n", "A\rB\r\nC", "ABC<!-- comment -->DEF"])
+def test_string_type_preserves_exact_character_data(value, pretty):
+    import maiml_domain as m
+
+    root = _minimal_root_with_result_property(m.StringType(key="ex:value", value=value))
+    xml = serialization.dumps(root, extra_namespaces={"ex": "urn:example", "lifecycle": LIFECYCLE_NS}, pretty=pretty)
+    loaded = serialization.loads(xml)
+    assert _find_property(loaded.root, "ex:value").value == value
+
+
+@pytest.mark.parametrize("pretty", [False, True])
+def test_comments_and_processing_instructions_do_not_truncate_value(pretty):
+    import maiml_domain as m
+
+    root = _minimal_root_with_result_property(m.StringType(key="ex:value", value="ABCDEF"))
+    xml = serialization.dumps(root, extra_namespaces={"ex": "urn:example", "lifecycle": LIFECYCLE_NS}, pretty=pretty)
+    xml = xml.replace("<value>ABCDEF</value>", "<value>ABC<!-- comment -->D<?test x?>EF</value>")
+    loaded = serialization.loads(xml)
+    assert _find_property(loaded.root, "ex:value").value == "ABCDEF"
+    reloaded = serialization.loads(serialization.dumps(loaded.root, extra_namespaces=loaded.namespaces, pretty=pretty))
+    assert _find_property(reloaded.root, "ex:value").value == "ABCDEF"
+
+
+@pytest.mark.parametrize("type_name", ["FloatType", "DoubleType"])
+@pytest.mark.parametrize("lexeme", ["7.50e0", "+7.500E+00", "-0.00", "INF", "-INF", "NaN"])
+def test_loaded_float_lexeme_preserved_and_domain_remains_float(type_name, lexeme):
+    import maiml_domain as m
+    from lxml import etree
+
+    root = _minimal_root_with_result_property(getattr(m, type_name)(key="ex:value", value=7.5))
+    xml = serialization.dumps(root, extra_namespaces={"ex": "urn:example", "lifecycle": LIFECYCLE_NS}).replace("<value>7.5</value>", f"<value>{lexeme}</value>")
+    loaded = serialization.loads(xml)
+    prop = _find_property(loaded.root, "ex:value")
+    assert type(prop.value) is float
+    for pretty in (False, True):
+        output = serialization.dumps(loaded.root, extra_namespaces=loaded.namespaces, pretty=pretty)
+        assert f"<value>{lexeme}</value>" in output
+        etree.fromstring(output.encode())
+    prop.value = 8.0
+    assert "<value>8.0</value>" in serialization.dumps(loaded.root, extra_namespaces=loaded.namespaces)
+
+
+@pytest.mark.parametrize("cls_name", ["FloatType", "DoubleType"])
+@pytest.mark.parametrize("value,lexeme", [(float("inf"), "INF"), (float("-inf"), "-INF"), (float("nan"), "NaN")])
+def test_new_float_special_value_uses_valid_xml_lexeme(cls_name, value, lexeme, tmp_path):
+    import maiml_domain as m
+    from pymaiml.validation import validate
+
+    root = _minimal_root_with_result_property(getattr(m, cls_name)(key="ex:value", value=value))
+    path = tmp_path / "float.maiml"
+    # Full schema test for the value's XML primitive representation.
+    xml = serialization.dumps(root, extra_namespaces={"ex": "urn:example", "lifecycle": LIFECYCLE_NS})
+    assert f"<value>{lexeme}</value>" in xml
+    path.write_text(xml, encoding="utf-8")
+    assert not [i for i in validate(path).findings if i.code.startswith("XSD")], validate(path)
+
+
+def test_float_list_lexeme_preserves_spacing_and_does_not_override_edits():
+    from lxml import etree
+    xml = '<content xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" key="k" xsi:type="contentFloatListType"><value>7.50e0  -0.0\n INF NaN</value></content>'
+    obj = serialization._read_property_or_content(etree.fromstring(xml))
+    assert all(type(v) is float for v in obj.values)
+    import xml.etree.ElementTree as ET
+    parent = ET.Element("parent")
+    el = serialization._write_property_or_content(parent, obj)
+    assert el.find("value").text == "7.50e0  -0.0\n INF NaN"
+    obj.values[0] = 9.0
+    el = serialization._write_property_or_content(parent, obj)
+    assert el.find("value").text == "9.0 -0.0 INF NaN"
