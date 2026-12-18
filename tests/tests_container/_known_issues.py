@@ -12,33 +12,22 @@ from __future__ import annotations
 
 from typing import Dict, Optional, Tuple
 
-# (Issue #1 上の項目, 状況の説明)
-_MULTI_VALUE = ("serialization: value要素の複数記述（Issue #1 未記載）",
-                "List型・stringEnumType で <value> が複数あると、最後の1件しか Domain に残らない")
-_QNAME_NS = ("serialization: 要素上の名前空間宣言の保持（Issue #1 未記載）",
-             "property 要素に書いた xmlns:other が出力されず、QName型の値が解決できない"
-             "（再出力した文書が validate() で NG になる）")
-
-# SDK ケース（test_sdk_cases.py）
-SDK_KNOWN: Dict[str, Tuple[str, str]] = {
-    **{cid: _MULTI_VALUE for cid in ("P-444", "P-445", "C-223", "C-224", "C-446", "C-514")},
-    **{cid: _QNAME_NS for cid in ("P-819", "P-820")},
-}
-
-# XSD ケース（--xsd-engine=validate のとき）：現在は該当なし
+# 現在、既知の不具合はない（2.0.0 で全件対応）。
+# 新たに見つかった不具合は、Issue の項目名と説明を添えてここに追加する:
+#   _EXAMPLE = ("serialization: 項目名（Issue #n）", "状況の説明")
+#   SDK_KNOWN = {"P-xxx": _EXAMPLE}
+SDK_KNOWN: Dict[str, Tuple[str, str]] = {}
 XSD_VALIDATE_KNOWN: Dict[str, Tuple[str, str]] = {}
-
-# 妥当な断片の load・再出力（test_valid_fragment_loads_and_redumps_valid）
-VALID_LOAD_KNOWN: Dict[str, Tuple[str, str]] = {
-    **{cid: _QNAME_NS for cid in ("P-813", "P-814", "P-817")},
-}
+VALID_LOAD_KNOWN: Dict[str, Tuple[str, str]] = {}
 
 # 対応済み（記録として残す）:
 #   boolean の 1/0（P-442, P-443, C-222）、xsi:nil の読み込み（P-772, P-775）、
 #   dateTime の Z（Python 3.9/3.10）、loads() が拒否すべき入力（C-482, C-483, P-730：
 #   load の前に validate を実行する設計へ変更）、IDREF型の value の参照先（P-726, P-727,
 #   C-477：validate() の REF-04）、scaleFactor の字句（P-786 ほか。INF/NaN が inf/nan で
-#   出力され不正になる問題を含む：P-672〜P-680, P-813 以外の C-452〜C-454 ほか）
+#   出力され不正になる問題を含む：P-672〜P-680, C-452〜C-454 ほか）、
+#   <value> の複数記述（P-444, P-445, C-223, C-224, C-446, C-514）、要素上の名前空間宣言
+#   （P-813, P-814, P-817, P-819, P-820）
 
 
 def known_issue(case_id: str, *, kind: str, xsd_engine: str = "frame") -> Optional[str]:

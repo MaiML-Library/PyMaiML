@@ -89,9 +89,9 @@ def test_warnings_do_not_stop_loading(base_xml, tmp_path):
     assert "EXT-01" in {f.code for f in loaded.validation.warnings}
 
 
-def test_validate_false_skips_validation(minimal_root):
-    xml = serialization.dumps(minimal_root)     # lifecycle: が未宣言 → XSD 上は不正
-    with pytest.raises(MaimlValidationError):
+def test_validate_false_skips_validation(embed):
+    xml = embed('<property xsi:type="stringType" key="ex:test" foo="x"><value>A</value></property>')
+    with pytest.raises(MaimlValidationError):          # 未定義の属性 foo → XSD 上は不正
         serialization.loads(xml)
     loaded = serialization.loads(xml, validate=False)
     assert loaded.validation is None
@@ -215,3 +215,93 @@ def test_edited_scale_factor_is_written_as_xs_double(embed, new, expected):
     out = _out(loaded)
     assert f'scaleFactor="{expected}"' in out
     assert serialization.loads(out).validation.ok
+
+
+# ---------------------------------------------------------------------------
+# validation：arc の source/target と event の時刻（Issue #1 高）
+# ---------------------------------------------------------------------------
+
+def _replace_first(xml, pattern, repl):
+    import re
+    new, n = re.subn(pattern, repl, xml, count=1)
+    assert n == 1
+    return new
+
+
+def test_arc_with_missing_source_is_an_error(base_xml):
+    xml = _replace_first(base_xml, r'(<arc id="[^"]+" source=")[^"]+"', r'\1nowhere"')
+    assert "REF-05" in {f.code for f in validate_bytes(xml).errors}
+
+
+def test_arc_between_two_places_is_an_error(base_xml):
+    import re
+    place = re.search(r'<place id="([^"]+)"', base_xml).group(1)
+    xml = _replace_first(base_xml, r'(<arc id="[^"]+" source="[^"]+" target=")[^"]+"', rf'\g<1>{place}"')
+    assert "REF-06" in {f.code for f in validate_bytes(xml).errors}
+
+
+def test_event_without_timestamp_is_an_error(base_xml):
+    xml = _replace_first(base_xml, r'<property key="time:timestamp"[^>]*>.*?</property>', "")
+    errors = validate_bytes(xml).errors
+    assert "EVT-03" in {f.code for f in errors}
+    with pytest.raises(MaimlValidationError):
+        serialization.loads(xml)
+
+
+def test_new_complete_event_has_timestamp():
+    from pymaiml.builders import new_complete_event
+
+    when = dt.datetime(2026, 12, 18, 9, 0, tzinfo=dt.timezone.utc)
+    ev = new_complete_event("ev1", "instr1", timestamp=when)
+    keys = [p.key for p in ev.content.properties]
+    assert keys == ["lifecycle:transition", "time:timestamp"]
+    assert ev.content.properties[1].value == when
+
+
+def test_dumps_declares_standard_xes_prefixes_automatically(minimal_root):
+    xml = serialization.dumps(minimal_root)                 # extra_namespaces なし
+    assert 'xmlns:lifecycle="http://www.xes-standard.org/lifecycle.xesext#"' in xml
+    assert 'xmlns:time="http://www.xes-standard.org/time.xesext#"' in xml
+    assert serialization.loads(xml).validation.ok
+
+
+# ---------------------------------------------------------------------------
+# <value> の複数記述・stringEnumType・名前空間宣言・範囲外の日時
+# ---------------------------------------------------------------------------
+
+def test_multiple_list_values_are_concatenated_and_regrouped(embed):
+    loaded = serialization.loads(embed(
+        '<content xsi:type="contentIntListType" key="ex:test" size="4"><value>1 2</value><value>3 4</value></content>'))
+    assert _container(loaded).values == [1, 2, 3, 4]
+    assert "<value>1 2</value><value>3 4</value>" in _out(loaded)
+
+
+def test_string_enum_values_are_not_split_on_spaces(embed):
+    loaded = serialization.loads(embed(
+        '<property xsi:type="stringEnumType" key="ex:test"><value>A B</value><value>C</value></property>'))
+    obj = _container(loaded)
+    assert obj.values == ["A B", "C"]
+    obj.values = ["X Y", "Z"]                                  # 編集後も1値1要素
+    assert "<value>X Y</value><value>Z</value>" in _out(loaded)
+
+
+def test_element_level_namespace_declaration_is_kept(embed):
+    loaded = serialization.loads(embed(
+        '<property xsi:type="qualifiedNameType" key="ex:test" xmlns:other="urn:other">'
+        '<value>other:sample</value></property>'))
+    out = _out(loaded)
+    assert 'xmlns:other="urn:other"' in out
+    assert serialization.loads(out).validation.ok
+
+
+@pytest.mark.parametrize("lexical", ["-0001-01-01T00:00:00", "12026-01-01T00:00:00Z",
+                                     "9999-12-31T24:00:00"])
+def test_datetime_out_of_python_range_uses_xsd_datetime(embed, lexical):
+    import maiml_domain as m
+
+    loaded = serialization.loads(embed(
+        f'<property xsi:type="dateTimeType" key="ex:test"><value>{lexical}</value></property>'))
+    v = _container(loaded).value
+    assert isinstance(v, m.XsdDateTime) and v.lexical == lexical
+    _container(loaded).value = m.XsdDateTime("-0002-01-01T00:00:00")   # 編集しても字句で出力
+    assert "<value>-0002-01-01T00:00:00</value>" in _out(loaded)

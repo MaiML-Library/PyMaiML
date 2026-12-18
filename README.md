@@ -199,6 +199,27 @@ CONTRIBUTING.mdの「公開APIの範囲(`1.0.0`到達時のSemVer保証対象)�
     注意してください
     (XML comments and processing instructions are not preserved by
     load/dump round trips)。
+    ただし`<property>`/`<content>`/`<uncertainty>`の`<value>`の中に
+    書かれたコメント・処理命令は、値が未編集なら元のまま書き戻します
+    (`<value><!-- test code --></value>`など)。**`<value>`の外のコメント・
+    処理命令が失われる点は、2.0.0時点の仕様上の制限です。**
+
+  **値の読み書き(2.0.0):**
+
+  - `<value xsi:nil="true"/>`は値なし(`None`/空リスト)として読み込み、
+    値を設定しないまま出力すると`xsi:nil="true"`を書き戻します。
+  - List型で`<value>`が複数ある場合は、全要素の値を順に連結して`values`に
+    します。stringEnumTypeの`<value>`は1要素が1つの文字列です(空白で分割
+    しません)。未編集なら元の分け方で書き戻します。
+  - float/double・dateTimeの値と`scaleFactor`属性は、未編集なら元の字句
+    (`7.50e0`、`INF`、`Z`、`1e-9`など)を書き戻します。
+  - Pythonの`datetime`で表せない日時(年が1〜9999の範囲外)は
+    `maiml_domain.XsdDateTime`(MaiML-Domain 1.1.0以降)で表します。
+  - property/content/uncertaintyの要素上の名前空間宣言は、その要素に
+    書き戻します。それ以外の要素での宣言はルートの`namespaces`に集めます。
+  - `dumps()`は、keyでXES拡張の標準接頭辞(`concept:`/`lifecycle:`/
+    `time:`)を使っていて`extra_namespaces`で宣言されていなければ、標準の
+    URIで自動的に宣言します。
 - `pymaiml.validation` -- `.maiml`/`.maiml.zip`/`.mai`ファイルを、
   同梱の公式MaiML-Schema-1_0(`pymaiml/schema/`)とMaiML AI Common
   Specificationの補足ルール(`lifecycle:transition="complete"`の必須化、

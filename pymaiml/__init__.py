@@ -69,6 +69,6 @@ import maiml_domain  # noqa: F401  -- proves the dependency wiring works
 
 from . import builders, query, serialization, validation  # noqa: F401,E402
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 __all__ = ["__version__", "serialization", "validation", "builders", "query"]

@@ -5,7 +5,7 @@ import datetime as dt
 import pytest
 
 from pymaiml import serialization
-from pymaiml.builders import LIFECYCLE_NS
+from pymaiml.builders import LIFECYCLE_NS, TIME_NS
 
 
 def test_dumps_roundtrips_through_lxml(minimal_root):
@@ -46,7 +46,8 @@ def test_loads_roundtrips_dumps_output_byte_for_byte(minimal_root):
 def test_loads_collects_every_id_and_declared_namespace(minimal_root):
     xml_text = serialization.dumps(minimal_root, extra_namespaces={"lifecycle": LIFECYCLE_NS})
     loaded = serialization.loads(xml_text)
-    assert loaded.namespaces == {"lifecycle": LIFECYCLE_NS}
+    # time: は dumps() が自動で宣言する（event の time:timestamp）
+    assert loaded.namespaces == {"lifecycle": LIFECYCLE_NS, "time": TIME_NS}
     assert loaded.ids  # non-empty
     assert len(loaded.ids) == len(set(loaded.ids))  # ids are unique, as MaiML requires
 

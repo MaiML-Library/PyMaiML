@@ -412,6 +412,70 @@ def _check_id_values(root, findings: List[Finding]) -> None:
                     ))
 
 
+def _check_arc_endpoints(root, id_index, findings: List[Finding]) -> None:
+    """PNML の arc の source / target（xs:IDREF）。
+
+    - 参照先の id が存在すること（XSD cvc-id.1。libxml2 は判定しない）: REF-05
+    - 参照先が place / transition で、place→transition または
+      transition→place であること（PNML の P/T ネット）: REF-06
+    """
+    for arc in root.iter(f"{Q}arc"):
+        kinds = []
+        for attr in ("source", "target"):
+            ref = arc.get(attr)
+            target = id_index.get(ref) if ref else None
+            if target is None:
+                findings.append(Finding(
+                    "error", "REF-05",
+                    f'<arc {attr}="{ref}"> の参照先 id がファイル内に存在しません [XSD cvc-id.1]',
+                    line=arc.sourceline,
+                ))
+                kinds.append(None)
+                continue
+            kind = _local(target.tag)
+            if kind not in ("place", "transition"):
+                findings.append(Finding(
+                    "error", "REF-06",
+                    f'<arc {attr}="{ref}"> は place または transition を参照する必要がありますが、'
+                    f"実際の参照先は <{kind}> です [PNML]",
+                    line=arc.sourceline,
+                ))
+                kind = None
+            kinds.append(kind)
+        if kinds[0] and kinds[0] == kinds[1]:
+            findings.append(Finding(
+                "error", "REF-06",
+                f'<arc source="{arc.get("source")}" target="{arc.get("target")}"> が '
+                f"{kinds[0]} 同士を結んでいます。arc は place→transition または "
+                "transition→place でなければなりません [PNML]",
+                line=arc.sourceline,
+            ))
+
+
+def _check_event_timestamps(root, findings: List[Finding]) -> None:
+    """eventLog の各 event に、時刻（key="time:timestamp" の dateTimeType）が必須。"""
+    event_log = root.find(f"{Q}eventLog")
+    if event_log is None:
+        return
+    for event in event_log.iter(f"{Q}event"):
+        prop = _get_property_by_key(event, "time:timestamp")
+        problem = None
+        if prop is None:
+            problem = 'key="time:timestamp" の property がありません'
+        elif prop.get(f"{QXSI}type") != "dateTimeType":
+            problem = f'time:timestamp の xsi:type が dateTimeType ではありません（{prop.get(f"{QXSI}type")}）'
+        else:
+            value = next((c for c in prop if _local(c.tag) == "value"), None)
+            if value is None or value.get(f"{QXSI}nil") == "true" or not (value.text or "").strip():
+                problem = "time:timestamp に時刻の値がありません"
+        if problem:
+            findings.append(Finding(
+                "error", "EVT-03",
+                f'<event id="{event.get("id")}"> の時刻が欠落しています: {problem} [XES time 拡張]',
+                line=event.sourceline,
+            ))
+
+
 def _get_property_value(el) -> Optional[str]:
     for child in el:
         if _local(child.tag) == "value":
@@ -563,6 +627,8 @@ def _run_supplementary_checks(tree, findings: List[Finding]) -> None:
     _check_ref_target_types(root, id_index, findings)
     _check_id_values(root, findings)
     _check_event_completion(root, findings)
+    _check_event_timestamps(root, findings)
+    _check_arc_endpoints(root, id_index, findings)
     _check_xes_namespaces(root, findings)
     _check_forbidden_encryption(root, findings)
     _check_uuid_recommendations(root, findings)

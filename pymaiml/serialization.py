@@ -246,6 +246,54 @@ def _current_value_for_nil(obj):
     return tuple(obj.values) if hasattr(obj, "values") else getattr(obj, "value", None)
 
 
+# <value> の複数記述
+# ---------------------------------------------------------------------------
+# List型（xs:list）と stringEnumType は <value> を何個でも書ける。
+# - stringEnumType / contentStringEnumType の <value> は xs:string で、1要素が
+#   1つの値（空白で分割しない）。Domain の values は <value> 要素の並び。
+# - それ以外の List型は、全 <value> の空白区切りの値を順に連結して values にする。
+# 読み込み時に <value> が複数あった場合は各要素の字句を覚えておき、値が
+# 未編集なら同じ分け方・同じ字句で書き戻す。
+_VALUE_GROUPS = WeakKeyDictionary()
+
+
+def _is_enum_class(cls) -> bool:
+    return cls.__name__.endswith("EnumType")
+
+
+def _write_value_groups(el, obj) -> bool:
+    entry = _VALUE_GROUPS.get(obj)
+    if entry is None or entry[0] != _value_snapshot(obj):
+        return False
+    for text in entry[1]:
+        ET.SubElement(el, "value").text = text
+    return True
+
+
+# 要素上の名前空間宣言
+# ---------------------------------------------------------------------------
+# property/content/uncertainty の要素に書かれた xmlns:<prefix> は、key や
+# QName 型の value の解決に使われうるため、その要素に書き戻す。
+# （それ以外の要素での宣言は、loads() がルートの namespaces に集める。）
+_ELEMENT_NAMESPACES = WeakKeyDictionary()
+_CONTAINER_TAGS = {"property", "content", "uncertainty"}
+
+
+def _remember_element_namespaces(obj, el) -> None:
+    if hasattr(el, "nsmap"):  # lxml の要素のみ（ElementTree の要素は宣言を持たない）
+        declared = _declared_here(el)
+        if declared:
+            _ELEMENT_NAMESPACES[obj] = declared
+
+
+def _declared_here(el) -> Dict[str, str]:
+    """el 自身で新たに宣言（または再束縛）された接頭辞（既定の名前空間を除く）。"""
+    parent = el.getparent()
+    inherited = parent.nsmap if parent is not None else {}
+    return {p: u for p, u in el.nsmap.items()
+            if p is not None and inherited.get(p) != u}
+
+
 def _write_original_value_markup(el, obj) -> bool:
     """値が未編集ならコメント入りの元の <value> を書く（dumps() の最後に置換）。"""
     slots = _VALUE_MARKUP_SLOTS.get()
@@ -302,6 +350,8 @@ def _format_value(value, xsi_type: str) -> str:
         return "true" if value else "false"
     if isinstance(value, datetime):
         return value.isoformat()
+    if isinstance(value, m.XsdDateTime):
+        return value.lexical
     if isinstance(value, float) and _is_float_type(xsi_type):
         if math.isnan(value):
             return "NaN"
@@ -357,6 +407,8 @@ def _write_property_or_content(parent_el: ET.Element, obj, tag: Optional[str] = 
             attrs["ref"] = obj.ref
 
     el = ET.SubElement(parent_el, tag, attrs)
+    for prefix, uri in _ELEMENT_NAMESPACES.get(obj, {}).items():
+        el.set(f"xmlns:{prefix}", uri)
     el.set("xsi:type", xsi_type)
 
     if obj.encryption is not None:
@@ -367,8 +419,12 @@ def _write_property_or_content(parent_el: ET.Element, obj, tag: Optional[str] = 
         ET.SubElement(el, "description").text = obj.description
 
     original = _original_float_lexeme(obj) if _keeps_lexeme(xsi_type) else None
-    if _write_nil_value(el, obj) or _write_original_value_markup(el, obj):
+    if (_write_nil_value(el, obj) or _write_value_groups(el, obj)
+            or _write_original_value_markup(el, obj)):
         pass
+    elif hasattr(obj, "values") and _is_enum_class(type(obj)):
+        for v in obj.values:            # 1つの値を1つの <value> に
+            ET.SubElement(el, "value").text = _format_value(v, xsi_type)
     elif hasattr(obj, "values"):
         if obj.values:
             text = original if original is not None else " ".join(
@@ -800,7 +856,22 @@ def _build_maiml_element(
     if isinstance(root_obj, m.MaimlRootType):
         _write_data(maiml_el, root_obj.data)
         _write_event_log(maiml_el, root_obj.event_log)
+
+    # XES 拡張の標準接頭辞（concept/lifecycle/time）を key で使っていて、
+    # extra_namespaces で宣言されていなければ標準の URI で宣言する。
+    declared = set(extra_namespaces or {})
+    used = {el.get("key").split(":", 1)[0] for el in maiml_el.iter()
+            if ":" in (el.get("key") or "")}
+    for prefix in sorted(used & set(_XES_NAMESPACES) - declared):
+        maiml_el.set(f"xmlns:{prefix}", _XES_NAMESPACES[prefix])
     return maiml_el
+
+
+_XES_NAMESPACES = {
+    "concept": "http://www.xes-standard.org/concept.xesext#",
+    "lifecycle": "http://www.xes-standard.org/lifecycle.xesext#",
+    "time": "http://www.xes-standard.org/time.xesext#",
+}
 
 
 def dumps(
@@ -973,7 +1044,8 @@ def _parse_xs_datetime(text: str) -> datetime:
     - "Z" は UTC（+00:00）
     - 小数秒は7桁目以降を切り捨て（元の字句は _remember_float_lexeme で保持）
     - "24:00:00" は翌日の 00:00:00（XSD 1.0 の定義）
-    Python の datetime で表せない年（1〜9999 以外）は ValueError。
+    Python の datetime で表せない日時（年が 1〜9999 以外など）は
+    maiml_domain.XsdDateTime（字句をそのまま持つ値）で返す。
     """
     from datetime import timedelta, timezone
 
@@ -983,7 +1055,8 @@ def _parse_xs_datetime(text: str) -> datetime:
     g = m_.groupdict()
     year = int(g["year"])
     if not 1 <= year <= 9999:
-        raise ValueError(f"Python の datetime で表せない年です（1〜9999 のみ）: {text!r}")
+        # datetime で表せない年は maiml_domain.XsdDateTime で表す
+        return m.XsdDateTime(text)
     tz = None
     if g["tz"] == "Z":
         tz = timezone.utc
@@ -995,8 +1068,11 @@ def _parse_xs_datetime(text: str) -> datetime:
     hour, extra_day = int(g["hour"]), timedelta(0)
     if hour == 24:  # 24:00:00 は翌日 00:00:00（validate() で分・秒が0であることを確認済み）
         hour, extra_day = 0, timedelta(days=1)
-    return datetime(year, int(g["month"]), int(g["day"]), hour, int(g["minute"]),
-                    int(g["second"]), micro, tzinfo=tz) + extra_day
+    try:
+        return datetime(year, int(g["month"]), int(g["day"]), hour, int(g["minute"]),
+                        int(g["second"]), micro, tzinfo=tz) + extra_day
+    except OverflowError:  # 9999-12-31T24:00:00 など
+        return m.XsdDateTime(text)
 
 
 def _parse_scalar_text(text: str, xsi_type: str):
@@ -1123,6 +1199,7 @@ def _read_property_or_content(el):
         obj = cls(key=key, **kwargs)
         if el.get("scaleFactor") is not None:
             _SCALE_FACTOR_LEXEMES[obj] = (_float_snapshot(obj.scale_factor), el.get("scaleFactor"))
+        _remember_element_namespaces(obj, el)
         return obj
 
     description = None
@@ -1137,7 +1214,6 @@ def _read_property_or_content(el):
             description = _character_text(child)
         elif name == "value":
             value_els.append(child)
-            value_text = None if _is_nil(child) else _character_text(child)
         elif name == "uncertainty":
             nested_uncertainties.append(_read_property_or_content(child))
         elif name == "property":
@@ -1154,15 +1230,21 @@ def _read_property_or_content(el):
     if nested_uncertainties:
         kwargs["uncertainties"] = nested_uncertainties
 
-    if value_text is not None:
-        if is_list_shaped(cls):
-            kwargs["values"] = [_parse_scalar_text(tok, xsi_type) for tok in value_text.split()]
+    value_texts = [_character_text(v) for v in value_els if not _is_nil(v)]
+    value_text = " ".join(value_texts) if value_texts else None
+    if value_texts:
+        if _is_enum_class(cls):
+            kwargs["values"] = [_parse_scalar_text(t, xsi_type) for t in value_texts]
+        elif is_list_shaped(cls):
+            kwargs["values"] = [_parse_scalar_text(tok, xsi_type)
+                                for t in value_texts for tok in t.split()]
         else:
-            kwargs["value"] = _parse_scalar_text(value_text, xsi_type)
+            kwargs["value"] = _parse_scalar_text(value_texts[0], xsi_type)
 
     obj = cls(key=key, **kwargs)
     if el.get("scaleFactor") is not None:
         _SCALE_FACTOR_LEXEMES[obj] = (_float_snapshot(obj.scale_factor), el.get("scaleFactor"))
+    _remember_element_namespaces(obj, el)
     if value_text is not None:
         _remember_float_lexeme(obj, xsi_type, value_text)
     if len(value_els) == 1:
@@ -1170,6 +1252,8 @@ def _read_property_or_content(el):
             _NIL_VALUES[obj] = True
         else:
             _remember_value_markup(obj, value_els[0])
+    elif len(value_els) > 1 and len(value_texts) == len(value_els):
+        _VALUE_GROUPS[obj] = (_value_snapshot(obj), tuple(value_texts))
     return obj
 
 
@@ -1557,6 +1641,15 @@ def _loads_bytes(data: bytes, *, validate: bool, name: str, findings=None) -> Lo
         for prefix, uri in root_el.nsmap.items()
         if prefix is not None and prefix != "xsi"
     }
+    # ルート以外の要素（property/content/uncertainty を除く）で宣言された接頭辞を
+    # ルートの namespaces に集める（同じ接頭辞が別の URI に束縛されていなければ）。
+    for el in root_el.iter(_lxml_etree.Element):
+        if el is root_el or _local(el.tag) in _CONTAINER_TAGS:
+            continue
+        for prefix, uri in _declared_here(el).items():
+            if prefix != "xsi":
+                # 既に別の URI に束縛されている接頭辞は移さない（setdefault が先勝ち）
+                namespaces.setdefault(prefix, uri)
     all_ids = [el.get("id") for el in root_el.iter() if el.get("id") is not None]
 
     document_el = _find(root_el, "document")

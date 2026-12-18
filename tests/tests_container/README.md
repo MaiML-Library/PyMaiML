@@ -33,8 +33,8 @@ python -m pytest -q test_xsd_cases.py --xsd-engine=validate   # XSDを validate(
 
 ## 既知の不具合（xfail）
 
-`_known_issues.py` に、PyMaiML の既知の不具合（GitHub Issue #1 の項目と対応）に当たる
-ケースを載せています。これらには `xfail(strict=True)` を付けるので、
+`_known_issues.py` に、PyMaiML の既知の不具合（GitHub Issue の項目と対応）に当たる
+ケースを載せます（2.0.0 時点では該当なし。対応済みの一覧はファイル内に記録）。これらには `xfail(strict=True)` を付けるので、
 
 - 不具合が残っている間は `xfailed` となり、`pytest tests` は成功します（CIを止めない）。
 - 不具合が直ってテストが通ると `XPASS(strict)` で失敗します。そのときは該当ケースを

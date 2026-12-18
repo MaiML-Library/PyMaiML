@@ -34,6 +34,8 @@ XS = "{http://www.w3.org/2001/XMLSchema}"
 _DOMAIN_CLASSES_WITH_NO_COMPLEX_TYPE = {
     "Uuid", "IsoLanguageName", "DecimalFormatString", "FloatFormatString",
     "IntegerFormatString", "DateTimeFormatString",
+    # xs:dateTime の値のうち Python の datetime で表せないもの（simpleType の値）
+    "XsdDateTime",
     "GlobalObjectContent", "EncryptionType",
     "_StrictAttributesMixin",
 }

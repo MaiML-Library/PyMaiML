@@ -17,4 +17,4 @@ def test_maiml_domain_is_importable():
 
 
 def test_pymaiml_package_has_version():
-    assert pymaiml.__version__ == "1.0.0"
+    assert pymaiml.__version__ == "2.0.0"
