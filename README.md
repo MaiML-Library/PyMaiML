@@ -138,16 +138,40 @@ CONTRIBUTING.mdの「公開APIの範囲(`1.0.0`到達時のSemVer保証対象)�
   serialization.dump(full_root, "measured.maiml", extra_namespaces=loaded.namespaces)
   ```
 
+  **読み込みと検証の役割分担:**
+
+  - MaiMLとして妥当かどうか(XSD、およびMaiML AI Common Specificationの
+    補足ルール)の判定は`pymaiml.validation`だけが行います。
+  - `load()`/`loads()`は既定(`validate=True`)で最初にその検証を実行し、
+    **エラー**が1件でもあれば`MaimlValidationError`(`ValueError`の
+    サブクラス)を送出して読み込みません。**警告・参考情報では止めません。**
+    例外の`result`属性に`ValidationResult`があるので、エラー箇所を
+    (1件ずつではなく)まとめて確認できます。読み込めた場合も
+    `loaded.validation`で警告・参考情報を確認できます。
+  - `load()`/`loads()`自身は判定を行わず、妥当な入力をDomainへ変換する
+    ことだけを受け持ちます。妥当な入力を変換できない、または再出力で
+    内容が変わる場合は`load()`/`dumps()`の不具合として扱います。
+  - `validate=False`で検証を省けます(自己責任)。妥当でない入力に対する
+    動作は保証しません。
+  - 文字列・バイト列は`pymaiml.validation.validate_bytes()`で、
+    ファイルを書き出さずに検証できます。
+
+  ```python
+  from pymaiml import serialization
+  from pymaiml.serialization import MaimlValidationError
+
+  try:
+      loaded = serialization.load("sample.maiml")      # 先に検証される
+  except MaimlValidationError as e:
+      for finding in e.result.errors:
+          print(finding)
+  else:
+      for w in loaded.validation.warnings:
+          print(w)
+  ```
+
   **既知の制限:**
 
-  - `loads()`はスキーマ妥当な入力のみを対象としています。必須要素が
-    欠けたファイルは`maiml_domain`の各クラスがコンストラクタで基数
-    (`minOccurs`)を検証する設計のため、その場で`ValueError`が発生して
-    読み込みが止まります。壊れたファイルをオブジェクトとして開いて
-    中身を調べたり、プログラムで修復したりする用途には現状対応して
-    いません。ファイルの妥当性が不明な場合は、先に
-    `pymaiml.validation.validate()`でエラー箇所を(1件ずつではなく)
-    まとめて特定してください。
   - `document`に`Signature`(XML電子署名)を持つファイルは`loads()`で
     読み込めます(`loaded.root.document.signature`として文字列のまま
     保持され、検証等に利用できます)が、`dumps()`/`dump()`は既存の

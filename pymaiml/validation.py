@@ -47,7 +47,8 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Union
+from functools import lru_cache
+from typing import List, Optional, Tuple, Union
 
 try:
     from lxml import etree
@@ -59,7 +60,7 @@ except ImportError as exc:  # pragma: no cover
 
 from ._xml_security import make_untrusted_input_parser
 
-__all__ = ["Finding", "ValidationResult", "validate"]
+__all__ = ["Finding", "ValidationResult", "MaimlValidationError", "validate", "validate_bytes"]
 
 _BUNDLED_SCHEMA_DIR = Path(__file__).resolve().parent / "schema" / "MaiML-Schema-1_0"
 
@@ -188,6 +189,34 @@ class ValidationResult:
                 lines.append(f"--- {label} ({len(items)}) ---")
                 lines.extend(f"  {f}" for f in items)
         return "\n".join(lines)
+
+
+class MaimlValidationError(ValueError):
+    """MaiML として妥当でない入力に対して load()/loads() が送出する例外。
+
+    判定は pymaiml.validation（validate()/validate_bytes()）だけが行い、
+    load()/loads() はその結果にエラーが1件でもあれば、この例外で読み込みを
+    止める（警告・参考情報では止めない）。``result`` に ValidationResult を
+    持つので、全エラーをまとめて確認できる::
+
+        try:
+            loaded = serialization.load("sample.maiml")
+        except MaimlValidationError as e:
+            for finding in e.result.errors:
+                print(finding)
+    """
+
+    def __init__(self, result: "ValidationResult"):
+        self.result = result
+        errors = result.errors
+        head = "; ".join(str(f) for f in errors[:3])
+        more = f" ほか {len(errors) - 3} 件" if len(errors) > 3 else ""
+        super().__init__(f"MaiML として妥当ではありません（エラー {len(errors)} 件）: {head}{more}")
+
+
+@lru_cache(maxsize=8)
+def _load_schema_cached(schema_dir: str):
+    return _load_schema(Path(schema_dir))
 
 
 def _load_schema(schema_dir: Path):
@@ -331,6 +360,56 @@ def _check_ref_target_types(root, id_index, findings: List[Finding]) -> None:
                     f"実際の参照先は <{target_name}> です [4.2 / 5.1]",
                     line=el.sourceline,
                 ))
+
+
+_ID_VALUE_TYPES = {"idType"}
+_IDREF_VALUE_TYPES = {"idRefType", "idRefListType", "contentIdRefListType"}
+_CONTAINER_TAGS = {"property", "content", "uncertainty"}
+
+
+def _container_values(el):
+    """property/content/uncertainty 直下の <value>（xsi:nil="true" を除く）の文字データ。"""
+    for child in el:
+        if _local(child.tag) != "value" or child.get(f"{QXSI}nil") == "true":
+            continue
+        yield child, (child.text or "") + "".join((c.tail or "") for c in child)
+
+
+def _check_id_values(root, findings: List[Finding]) -> None:
+    """xs:ID / xs:IDREF 型の value 要素（XSD 1.0 cvc-id.1 / cvc-id.2）。
+
+    libxml2 は属性の xs:ID 重複は XSD 検証で検出するが、要素値（idType の
+    value）による ID と、要素値の IDREF（idRefType / idRefListType /
+    contentIdRefListType）の参照先の有無は検出しないため、ここで補う。
+    """
+    attr_ids = {el.get("id") for el in root.iter(etree.Element) if el.get("id")}
+    value_ids = {}
+    for el in root.iter(etree.Element):
+        if _local(el.tag) not in _CONTAINER_TAGS or el.get(f"{QXSI}type") not in _ID_VALUE_TYPES:
+            continue
+        for v, text in _container_values(el):
+            ident = text.strip()
+            if not ident:
+                continue
+            if ident in attr_ids or ident in value_ids:
+                findings.append(Finding(
+                    "error", "ID-01",
+                    f"ID {ident!r} が重複しています（idType の value と他の id） [XSD cvc-id.2]",
+                    line=v.sourceline,
+                ))
+            value_ids[ident] = v
+    known = attr_ids | set(value_ids)
+    for el in root.iter(etree.Element):
+        if _local(el.tag) not in _CONTAINER_TAGS or el.get(f"{QXSI}type") not in _IDREF_VALUE_TYPES:
+            continue
+        for v, text in _container_values(el):
+            for ref in text.split():
+                if ref not in known:
+                    findings.append(Finding(
+                        "error", "REF-04",
+                        f'key="{el.get("key")}" の value の IDREF {ref!r} の参照先 id がファイル内に存在しません [XSD cvc-id.1]',
+                        line=v.sourceline,
+                    ))
 
 
 def _get_property_value(el) -> Optional[str]:
@@ -482,11 +561,25 @@ def _run_supplementary_checks(tree, findings: List[Finding]) -> None:
     _check_root_attributes(root, findings)
     id_index = _build_id_index(root)
     _check_ref_target_types(root, id_index, findings)
+    _check_id_values(root, findings)
     _check_event_completion(root, findings)
     _check_xes_namespaces(root, findings)
     _check_forbidden_encryption(root, findings)
     _check_uuid_recommendations(root, findings)
     _check_chain_parent(root, findings)
+
+
+def _validate_xml_bytes(xml_bytes: bytes, display_name: str,
+                        schema_dir: Optional[Union[str, Path]],
+                        findings: List[Finding]):
+    """XML バイト列を検証し、検証に使った lxml の木（整形式でなければ None）を返す。"""
+    schema_dir = Path(schema_dir) if schema_dir is not None else _BUNDLED_SCHEMA_DIR
+    _check_encoding_declaration(xml_bytes, findings)
+    schema = _load_schema_cached(str(schema_dir.resolve()))
+    tree = _xsd_validate(xml_bytes, schema, findings)
+    if tree is not None:
+        _run_supplementary_checks(tree, findings)
+    return tree
 
 
 def validate(path: Union[str, Path], schema_dir: Optional[Union[str, Path]] = None) -> ValidationResult:
@@ -498,7 +591,6 @@ def validate(path: Union[str, Path], schema_dir: Optional[Union[str, Path]] = No
     validate against another schema version.
     """
     path = Path(path)
-    schema_dir = Path(schema_dir) if schema_dir is not None else _BUNDLED_SCHEMA_DIR
     findings: List[Finding] = []
     _check_file_extension(path, findings)
 
@@ -508,13 +600,30 @@ def validate(path: Union[str, Path], schema_dir: Optional[Union[str, Path]] = No
         findings.append(Finding("error", "IO-01", f"ファイルを読み込めません: {e}"))
         return ValidationResult(path=str(path), findings=findings)
 
-    _check_encoding_declaration(xml_bytes, findings)
-    schema = _load_schema(schema_dir)
-    tree = _xsd_validate(xml_bytes, schema, findings)
-    if tree is not None:
-        _run_supplementary_checks(tree, findings)
-
+    _validate_xml_bytes(xml_bytes, str(path), schema_dir, findings)
     return ValidationResult(path=str(path), findings=findings)
+
+
+def validate_bytes(xml: Union[str, bytes], schema_dir: Optional[Union[str, Path]] = None,
+                   *, name: str = "<bytes>") -> ValidationResult:
+    """
+    Validate MaiML XML given as a str or bytes (no file needed).
+
+    Same checks as validate() except the file-level ones (extension,
+    .maiml.zip extraction). ``name`` is only used as ValidationResult.path.
+    """
+    xml_bytes = xml.encode("utf-8") if isinstance(xml, str) else bytes(xml)
+    findings: List[Finding] = []
+    _validate_xml_bytes(xml_bytes, name, schema_dir, findings)
+    return ValidationResult(path=name, findings=findings)
+
+
+def _validate_for_load(xml_bytes: bytes, name: str,
+                       findings: Optional[List[Finding]] = None) -> Tuple[ValidationResult, object]:
+    """load()/loads() 用：検証結果と、検証に使った lxml の木を返す（2回パースしない）。"""
+    findings = [] if findings is None else findings
+    tree = _validate_xml_bytes(xml_bytes, name, None, findings)
+    return ValidationResult(path=name, findings=findings), tree
 
 
 def _main() -> None:  # pragma: no cover -- thin CLI wrapper

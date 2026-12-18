@@ -241,7 +241,7 @@ def test_bare_scalar_types_round_trip_with_correct_python_type(cls, value):
     prop = cls(key="ex:value", value=value)
     root = _minimal_root_with_result_property(prop)
 
-    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex"})
+    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex", "lifecycle": LIFECYCLE_NS})
     loaded = serialization.loads(xml_text)
     loaded_prop = _find_property(loaded.root, "ex:value")
 
@@ -430,7 +430,7 @@ def test_encrypted_data_round_trips_without_duplicate_namespace_error():
     root = _minimal_root_with_encrypted_document_content()
 
     xml1 = serialization.dumps(root)
-    loaded = serialization.loads(xml1)
+    loaded = serialization.loads(xml1, validate=False)  # 検証対象外：EncryptedData の配置のみを確認する断片
     assert loaded.namespaces  # the xmlenc namespace was captured, as documented
 
     # This is exactly the documented load-modify-dump workflow
@@ -439,7 +439,7 @@ def test_encrypted_data_round_trips_without_duplicate_namespace_error():
     xml2 = serialization.dumps(loaded.root, extra_namespaces=loaded.namespaces)
 
     # ...and the result must itself be stable under a second round trip.
-    loaded2 = serialization.loads(xml2)
+    loaded2 = serialization.loads(xml2, validate=False)
     xml3 = serialization.dumps(loaded2.root, extra_namespaces=loaded2.namespaces)
     assert xml2 == xml3
 
@@ -472,7 +472,7 @@ def test_empty_property_value_and_description_round_trip_as_empty_string():
     prop = m.StringType(key="ex:note", value="", description="")
     root = _minimal_root_with_result_property(prop)
 
-    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex"})
+    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex", "lifecycle": LIFECYCLE_NS})
     assert "<description/>" in xml_text or "<description />" in xml_text
 
     loaded = serialization.loads(xml_text)
@@ -489,7 +489,7 @@ def test_absent_property_description_still_round_trips_as_none():
     prop = m.StringType(key="ex:note", value="x")
     root = _minimal_root_with_result_property(prop)
 
-    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex"})
+    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex", "lifecycle": LIFECYCLE_NS})
     loaded = serialization.loads(xml_text)
     loaded_prop = _find_property(loaded.root, "ex:note")
     assert loaded_prop.description is None
@@ -556,7 +556,7 @@ def test_empty_insertion_format_round_trips_as_empty_string():
     insertion = m.InsertionType(uri="a.png", hash=m.HashType(value=b"\x00" * 32), format="")
     root = _minimal_root_with_result_insertion(insertion)
 
-    xml_text = serialization.dumps(root)
+    xml_text = serialization.dumps(root, extra_namespaces={"lifecycle": LIFECYCLE_NS})
     assert "<format/>" in xml_text or "<format />" in xml_text
 
     loaded = serialization.loads(xml_text)
@@ -571,7 +571,7 @@ def test_absent_insertion_format_still_round_trips_as_none():
     insertion = m.InsertionType(uri="a.png", hash=m.HashType(value=b"\x00" * 32))
     root = _minimal_root_with_result_insertion(insertion)
 
-    loaded = serialization.loads(serialization.dumps(root))
+    loaded = serialization.loads(serialization.dumps(root, extra_namespaces={"lifecycle": LIFECYCLE_NS}))
     assert _find_insertion(loaded.root).format is None
 
 
@@ -677,7 +677,7 @@ def test_loads_still_reads_a_signature_dumps_never_wrote():
         xml_without_signature, root.document.id, signature_xml
     )
 
-    loaded = serialization.loads(xml_signed_elsewhere)
+    loaded = serialization.loads(xml_signed_elsewhere, validate=False)  # 形だけの Signature（XMLDSig として不完全）
     assert loaded.root.document.signature is not None
     assert "SignatureValue" in loaded.root.document.signature
 
@@ -698,7 +698,7 @@ def test_dumps_drops_a_loaded_signature_even_with_no_further_edits():
     xml_signed_elsewhere = _inject_signature_as_first_document_child(
         xml_without_signature, root.document.id, signature_xml
     )
-    loaded = serialization.loads(xml_signed_elsewhere)
+    loaded = serialization.loads(xml_signed_elsewhere, validate=False)  # 形だけの Signature（XMLDSig として不完全）
     assert loaded.root.document.signature is not None  # loads() did read it
 
     # No edits at all since load -- yet dumps() must still drop it.

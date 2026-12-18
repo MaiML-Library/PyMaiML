@@ -17,3 +17,19 @@
   （リストの場合はリスト全体）には現在の値から生成した表記を使用します。
   この機能はXML全体の完全往復や数値型が持たない精度の保持を保証するものでは
   ありません。
+
+## 読み込み前の検証
+
+- `load()`/`loads()`は既定（`validate=True`）で最初に`pymaiml.validation`の検証を
+  実行し、エラーがあれば`MaimlValidationError`を送出します。警告・参考情報では
+  止めません。検証結果は`LoadedMaiml.validation`で確認できます。
+- 妥当かどうかの判定は`pymaiml.validation`だけが行います。`validate=False`で
+  検証を省いた場合、妥当でない入力に対する動作は保証しません。
+
+## nil・コメント・scaleFactor・dateTime
+
+- `<value xsi:nil="true"/>`は値なし（`None`／空リスト）として読み込み、値を
+  設定しないまま出力すると`xsi:nil="true"`を書き戻します（value省略とは区別）。
+- `<value>`内のコメント・処理命令は、値が未編集であればそのまま書き戻します。
+- `scaleFactor`属性とdateTimeの字句（`1e-9`、`Z`、7桁以上の小数秒、`24:00:00`
+  など）は、float/doubleの値と同じ方法で、未編集なら元の字句を書き戻します。

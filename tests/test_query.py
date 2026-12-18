@@ -124,7 +124,7 @@ def test_get_keys_dedupes_a_key_repeated_across_two_different_objects(minimal_ro
             key="ex:parent",
         ),
     ]
-    xml = serialization.dumps(minimal_root, extra_namespaces={"lifecycle": LIFECYCLE_NS})
+    xml = serialization.dumps(minimal_root, extra_namespaces={"lifecycle": LIFECYCLE_NS, "ex": "http://example.org/ex"})
     keys = query.get_keys(xml)
     assert keys.count("ex:temperature") == 1
     assert "ex:parent" in keys

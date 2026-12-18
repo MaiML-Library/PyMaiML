@@ -69,6 +69,14 @@ def pytest_generate_tests(metafunc):
     if "xsd_case" in metafunc.fixturenames:
         cases = [c for c in _all_cases(metafunc.config) if c.is_xsd]
         metafunc.parametrize("xsd_case", _params(metafunc.config, cases, "xsd"))
+    if "valid_xsd_case" in metafunc.fixturenames:
+        cases = [c for c in _all_cases(metafunc.config) if c.is_xsd and c.expected == "OK"]
+        params = []
+        for c in cases:
+            reason = None if metafunc.config.getoption("--no-known-issues") else known_issue(c.case_id, kind="valid")
+            marks = [pytest.mark.xfail(reason=reason, strict=True)] if reason else []
+            params.append(pytest.param(c, id=c.case_id, marks=marks))
+        metafunc.parametrize("valid_xsd_case", params)
     if "sdk_case" in metafunc.fixturenames:
         cases = [c for c in _all_cases(metafunc.config) if c.is_sdk]
         metafunc.parametrize("sdk_case", _params(metafunc.config, cases, "sdk"))

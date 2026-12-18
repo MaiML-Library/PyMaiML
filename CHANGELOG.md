@@ -37,7 +37,44 @@ APIが安定し外部からの利用に耐えると判断した時点とする�
 
 ## [Unreleased]
 
+### Changed
+
+- `serialization`: `load()`/`loads()`は既定で最初に`pymaiml.validation`の
+  検証を実行し、エラーがあれば`MaimlValidationError`(`ValueError`の
+  サブクラス、`result`に`ValidationResult`)を送出するようにしました。
+  警告・参考情報では止めません。MaiMLとして妥当かの判定は`validation`
+  だけが行い、`load()`/`loads()`は妥当な入力の変換だけを受け持ちます。
+  `validate=False`で従来どおり検証を省けます。これまで`ValueError`・
+  `TypeError`・`XMLSyntaxError`などがばらばらに出ていた不正入力は、
+  すべて`MaimlValidationError`になります。`pymaiml.query`の各関数も
+  内部で`loads()`を使うため同様です。
+  **これまで読み込めていた不正なファイルが読み込めなくなるため、
+  バージョン番号の判断(破壊的変更として扱うか)をIssue/PRで確認すること。**
+
+### Added
+
+- `validation`: 文字列・バイト列を検証する`validate_bytes()`を追加しました。
+- `validation`: idType/idRefType/idRefListType/contentIdRefListTypeの
+  `value`によるIDの重複(`ID-01`)と、IDREFの参照先の有無(`REF-04`)を
+  判定するようにしました(libxml2のXSD検証では判定されないXSD制約)。
+- `serialization`: `LoadedMaiml.validation`に、読み込み時の検証結果を
+  保持します。`load()`は`.maiml.zip`も`validate()`と同じ規則で読みます。
+- `serialization`: `<value>`内のXMLコメント・処理命令を、値が未編集なら
+  そのまま書き戻します。
+
 ### Fixed
+
+- `serialization`: xs:booleanの`1`/`0`を`True`/`False`として読み込みます
+  (これまで`1`が`False`になっていました)。
+- `serialization`: `<value xsi:nil="true"/>`を値なし(`None`)として読み込み、
+  再出力でもnilを保持します(これまで数値型などで例外、booleanTypeで
+  `False`になっていました)。
+- `serialization`: dateTimeの末尾`Z`・6桁以外の小数秒・`24:00:00`を、
+  Pythonのバージョン(3.9/3.10を含む)によらず読み込みます。元の字句は
+  float/doubleと同じ方法で保持します。
+- `serialization`: `scaleFactor`属性の字句(`1e-9`など)を、値が未編集なら
+  保持します。編集時・新規作成時の`INF`/`-INF`/`NaN`はxs:doubleの字句で
+  出力します(これまで`inf`/`nan`となりスキーマ違反でした)。
 
 - `serialization`: StringType等の単純内容を読み込む際、XMLコメント・処理命令の
   後に続く文字データが欠落しないようにしました。XMLコメント自体は文字列値に

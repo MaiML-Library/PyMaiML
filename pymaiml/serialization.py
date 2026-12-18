@@ -94,12 +94,13 @@ from lxml import etree as _lxml_etree
 import maiml_domain as m
 
 from ._xml_security import make_untrusted_input_parser
+from .validation import MaimlValidationError  # noqa: F401  (再エクスポート)
 from ._xsi_registry import class_for_xsi_type, is_content_class, is_list_shaped, xsi_type_for
 
 MAIML_NS = "http://www.maiml.org/schemas"
 XSI_NS = "http://www.w3.org/2001/XMLSchema-instance"
 
-__all__ = ["dumps", "dump", "loads", "load", "LoadedMaiml"]
+__all__ = ["dumps", "dump", "loads", "load", "LoadedMaiml", "MaimlValidationError"]
 
 
 # ---------------------------------------------------------------------------
@@ -125,11 +126,27 @@ def _float_snapshot(value):
     return (type(value), value.hex() if isinstance(value, float) else value)
 
 
+def _is_datetime_type(xsi_type: str) -> bool:
+    return "datetime" in xsi_type.lower()
+
+
+def _keeps_lexeme(xsi_type: str) -> bool:
+    """元の字句を保持する型（浮動小数点・dateTime）。
+
+    dateTime は "Z" と "+00:00"、小数秒の桁数（Python は6桁まで）、
+    "24:00:00"（翌日 00:00:00 と同値）など、Python の datetime では
+    元の書き方を区別できないため、浮動小数点と同じ方法で字句を保持する。
+    """
+    return _is_float_type(xsi_type) or _is_datetime_type(xsi_type)
+
+
 def _remember_float_lexeme(obj, xsi_type, text):
-    if not _is_float_type(xsi_type):
+    if not _keeps_lexeme(xsi_type):
         return
     tokens = text.split()
-    if not tokens or not all(_FLOAT_TOKEN.fullmatch(t) for t in tokens):
+    if not tokens:
+        return
+    if _is_float_type(xsi_type) and not all(_FLOAT_TOKEN.fullmatch(t) for t in tokens):
         return
     if hasattr(obj, "values"):
         snapshot = tuple(_float_snapshot(v) for v in obj.values)
@@ -203,6 +220,32 @@ def _value_markup_xml(parts) -> str:
     return "".join(out)
 
 
+# xsi:nil="true" の保持
+# ---------------------------------------------------------------------------
+# Domain では「value 省略」と「<value xsi:nil="true"/>」をどちらも値なし
+# （value=None / values=[]）で表す。nil で読み込んだことを覚えておき、
+# 値なしのまま出力するときは <value xsi:nil="true"/> を書き戻す。
+_NIL_VALUES = WeakKeyDictionary()
+
+
+def _is_nil(value_el) -> bool:
+    return (value_el.get(f"{{{XSI_NS}}}nil") or "").strip() in ("true", "1")
+
+
+def _write_nil_value(el, obj) -> bool:
+    if obj not in _NIL_VALUES:
+        return False
+    current = _current_value_for_nil(obj)
+    if current not in (None, ()):
+        return False
+    ET.SubElement(el, "value").set("xsi:nil", "true")
+    return True
+
+
+def _current_value_for_nil(obj):
+    return tuple(obj.values) if hasattr(obj, "values") else getattr(obj, "value", None)
+
+
 def _write_original_value_markup(el, obj) -> bool:
     """値が未編集ならコメント入りの元の <value> を書く（dumps() の最後に置換）。"""
     slots = _VALUE_MARKUP_SLOTS.get()
@@ -219,6 +262,30 @@ def _fill_value_markup(xml_text: str, slots) -> str:
     for marker, xml in slots.items():
         xml_text = xml_text.replace(marker, xml, 1)
     return xml_text
+
+
+# scaleFactor 属性（xs:double）の字句
+# ---------------------------------------------------------------------------
+# value と同じく、読み込み時から値が変わっていなければ元の字句（"1e-9" や
+# "INF"）を書き戻す。変わっていれば xs:double の字句で出力する（Python の
+# "inf"/"nan" は xs:double として不正なため "INF"/"-INF"/"NaN" にする）。
+_SCALE_FACTOR_LEXEMES = WeakKeyDictionary()
+
+
+def _format_xs_double(value) -> str:
+    if isinstance(value, float):
+        if math.isnan(value):
+            return "NaN"
+        if math.isinf(value):
+            return "-INF" if value < 0 else "INF"
+    return str(value)
+
+
+def _scale_factor_text(obj) -> str:
+    entry = _SCALE_FACTOR_LEXEMES.get(obj)
+    if entry is not None and entry[0] == _float_snapshot(obj.scale_factor):
+        return entry[1]
+    return _format_xs_double(obj.scale_factor)
 
 
 def _format_value(value, xsi_type: str) -> str:
@@ -299,8 +366,8 @@ def _write_property_or_content(parent_el: ET.Element, obj, tag: Optional[str] = 
     if obj.description is not None:
         ET.SubElement(el, "description").text = obj.description
 
-    original = _original_float_lexeme(obj) if _is_float_type(xsi_type) else None
-    if _write_original_value_markup(el, obj):
+    original = _original_float_lexeme(obj) if _keeps_lexeme(xsi_type) else None
+    if _write_nil_value(el, obj) or _write_original_value_markup(el, obj):
         pass
     elif hasattr(obj, "values"):
         if obj.values:
@@ -327,7 +394,7 @@ def _write_property_or_content(parent_el: ET.Element, obj, tag: Optional[str] = 
     if hasattr(obj, "units") and obj.units is not None:
         el.set("units", obj.units)
     if hasattr(obj, "scale_factor") and obj.scale_factor is not None:
-        el.set("scaleFactor", str(obj.scale_factor))
+        el.set("scaleFactor", _scale_factor_text(obj))
 
     return el
 
@@ -891,6 +958,47 @@ def _text_of(el, name) -> Optional[str]:
 # reading: scalar value parsing (inverse of _format_value)
 # ---------------------------------------------------------------------------
 
+_XS_DATETIME = re.compile(
+    r"(?P<year>-?[0-9]{4,})-(?P<month>[0-9]{2})-(?P<day>[0-9]{2})"
+    r"T(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2}):(?P<second>[0-9]{2})(?P<frac>\.[0-9]+)?"
+    r"(?P<tz>Z|[+-][0-9]{2}:[0-9]{2})?\Z"
+)
+
+
+def _parse_xs_datetime(text: str) -> datetime:
+    """xs:dateTime の字句を datetime にする（Python のバージョンに依存しない）。
+
+    datetime.fromisoformat() は Python 3.11 未満では末尾の "Z" や6桁以外の
+    小数秒を受け付けないため、ここで解釈する。
+    - "Z" は UTC（+00:00）
+    - 小数秒は7桁目以降を切り捨て（元の字句は _remember_float_lexeme で保持）
+    - "24:00:00" は翌日の 00:00:00（XSD 1.0 の定義）
+    Python の datetime で表せない年（1〜9999 以外）は ValueError。
+    """
+    from datetime import timedelta, timezone
+
+    m_ = _XS_DATETIME.match(text)
+    if not m_:
+        raise ValueError(f"xs:dateTime として解釈できません: {text!r}")
+    g = m_.groupdict()
+    year = int(g["year"])
+    if not 1 <= year <= 9999:
+        raise ValueError(f"Python の datetime で表せない年です（1〜9999 のみ）: {text!r}")
+    tz = None
+    if g["tz"] == "Z":
+        tz = timezone.utc
+    elif g["tz"]:
+        sign = -1 if g["tz"][0] == "-" else 1
+        hh, mm = int(g["tz"][1:3]), int(g["tz"][4:6])
+        tz = timezone(sign * timedelta(hours=hh, minutes=mm))
+    micro = int((g["frac"][1:] + "000000")[:6]) if g["frac"] else 0
+    hour, extra_day = int(g["hour"]), timedelta(0)
+    if hour == 24:  # 24:00:00 は翌日 00:00:00（validate() で分・秒が0であることを確認済み）
+        hour, extra_day = 0, timedelta(days=1)
+    return datetime(year, int(g["month"]), int(g["day"]), hour, int(g["minute"]),
+                    int(g["second"]), micro, tzinfo=tz) + extra_day
+
+
 def _parse_scalar_text(text: str, xsi_type: str):
     """Convert one whitespace-delimited MaiML value token back to a Python
     value, dispatching on the xsi:type name the same way _format_value's
@@ -912,9 +1020,10 @@ def _parse_scalar_text(text: str, xsi_type: str):
     """
     t = xsi_type.lower()
     if "boolean" in t:
-        return text.strip() == "true"
+        # xs:boolean の字句は true / false / 1 / 0（validate() で検証済み）
+        return text.strip() in ("true", "1")
     if "datetime" in t:
-        return datetime.fromisoformat(text.strip())
+        return _parse_xs_datetime(text.strip())
     if "base64binary" in t:
         return base64.b64decode(text.strip())
     if "hexbinary" in t:
@@ -1011,7 +1120,10 @@ def _read_property_or_content(el):
     children = list(el)
     if any(_local(c.tag) in _ENCRYPTION_CHILD_NAMES for c in children):
         kwargs["encryption"] = _read_encryption(el)
-        return cls(key=key, **kwargs)
+        obj = cls(key=key, **kwargs)
+        if el.get("scaleFactor") is not None:
+            _SCALE_FACTOR_LEXEMES[obj] = (_float_snapshot(obj.scale_factor), el.get("scaleFactor"))
+        return obj
 
     description = None
     value_text = None
@@ -1024,8 +1136,8 @@ def _read_property_or_content(el):
         if name == "description":
             description = _character_text(child)
         elif name == "value":
-            value_text = _character_text(child)
             value_els.append(child)
+            value_text = None if _is_nil(child) else _character_text(child)
         elif name == "uncertainty":
             nested_uncertainties.append(_read_property_or_content(child))
         elif name == "property":
@@ -1049,10 +1161,15 @@ def _read_property_or_content(el):
             kwargs["value"] = _parse_scalar_text(value_text, xsi_type)
 
     obj = cls(key=key, **kwargs)
+    if el.get("scaleFactor") is not None:
+        _SCALE_FACTOR_LEXEMES[obj] = (_float_snapshot(obj.scale_factor), el.get("scaleFactor"))
     if value_text is not None:
         _remember_float_lexeme(obj, xsi_type, value_text)
     if len(value_els) == 1:
-        _remember_value_markup(obj, value_els[0])
+        if _is_nil(value_els[0]):
+            _NIL_VALUES[obj] = True
+        else:
+            _remember_value_markup(obj, value_els[0])
     return obj
 
 
@@ -1387,10 +1504,22 @@ class LoadedMaiml:
     root: Union["m.MaimlRootType", "m.ProtocolFileRootType"]
     namespaces: Dict[str, str] = field(default_factory=dict)
     ids: List[str] = field(default_factory=list)
+    # load()/loads() が先に実行した検証の結果（警告・参考情報の確認用）。
+    # validate=False で読み込んだ場合は None。
+    validation: Optional[object] = None
 
 
-def loads(xml_text: Union[str, bytes]) -> LoadedMaiml:
+def loads(xml_text: Union[str, bytes], *, validate: bool = True) -> LoadedMaiml:
     """
+    MaiML の XML（文字列またはバイト列）を読み込む。
+
+    validate=True（既定）では、最初に pymaiml.validation で検証し、エラーが
+    1件でもあれば MaimlValidationError を送出して読み込まない（警告・参考
+    情報では止めない）。MaiML として妥当かどうかの判定は validation だけが
+    行い、loads() は妥当な入力を Domain へ変換することだけを受け持つ。
+    validate=False は検証を省く（自己責任）。妥当でない入力に対する動作は
+    保証しない。
+
     Parse MaiML XML text (or bytes) into a LoadedMaiml.
 
     xml_text is treated as untrusted input -- it may be a local file's
@@ -1407,7 +1536,20 @@ def loads(xml_text: Union[str, bytes]) -> LoadedMaiml:
     this matters if you intend to verify the signature against it.
     """
     data = xml_text.encode("utf-8") if isinstance(xml_text, str) else xml_text
-    root_el = _lxml_etree.fromstring(data, parser=make_untrusted_input_parser())
+    return _loads_bytes(data, validate=validate, name="<loads>")
+
+
+def _loads_bytes(data: bytes, *, validate: bool, name: str, findings=None) -> LoadedMaiml:
+    validation_result = None
+    if validate:
+        from .validation import MaimlValidationError, _validate_for_load
+
+        validation_result, tree = _validate_for_load(data, name, findings)
+        if not validation_result.ok:
+            raise MaimlValidationError(validation_result)
+        root_el = tree.getroot()
+    else:
+        root_el = _lxml_etree.fromstring(data, parser=make_untrusted_input_parser())
 
     xsi_type = root_el.get(f"{{{XSI_NS}}}type")
     namespaces = {
@@ -1438,9 +1580,22 @@ def loads(xml_text: Union[str, bytes]) -> LoadedMaiml:
             f"Unknown maiml/@xsi:type: {xsi_type!r} (expected 'maimlRootType' or 'protocolFileRootType')"
         )
 
-    return LoadedMaiml(root=root_obj, namespaces=namespaces, ids=all_ids)
+    return LoadedMaiml(root=root_obj, namespaces=namespaces, ids=all_ids, validation=validation_result)
 
 
-def load(path: Union[str, Path]) -> LoadedMaiml:
-    """Read `path` and parse it via loads()."""
-    return loads(Path(path).read_bytes())
+def load(path: Union[str, Path], *, validate: bool = True) -> LoadedMaiml:
+    """
+    .maiml / .maiml.zip / .mai ファイルを読み込む。
+
+    validate=True（既定）では pymaiml.validation.validate() と同じ検証
+    （拡張子の確認を含む）を先に行い、エラーがあれば MaimlValidationError を
+    送出する。.maiml.zip は validate() と同じ規則で中の .maiml を選ぶ。
+    """
+    from .validation import _check_file_extension, _extract_xml_bytes
+
+    path = Path(path)
+    data, display_name = _extract_xml_bytes(path)
+    findings: list = []
+    if validate:
+        _check_file_extension(path, findings)
+    return _loads_bytes(data, validate=validate, name=display_name, findings=findings)
