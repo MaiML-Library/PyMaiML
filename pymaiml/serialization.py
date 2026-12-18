@@ -58,6 +58,12 @@ Known limitations (documented rather than silently guessed at):
     from their current numeric values. This is not a guarantee of complete
     XML byte/lexical preservation or preservation of numeric precision beyond
     the Domain's existing numeric representation.
+  - XML comments and processing instructions written inside a <value> of
+    a property/content/uncertainty are kept verbatim by dumps() as long as
+    the object's value is unchanged since loads() (only for a single
+    <value> without attributes such as xsi:nil). The Domain value is built
+    from the character data without the comments. Editing the value drops
+    the comment.
   - loads() picks out only the specific XSD elements/attributes it knows
     about; it does not model XML comments or processing instructions at
     all. A load()/dump() round trip therefore silently drops any comments
@@ -71,6 +77,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextvars
 import inspect
 import math
 import re
@@ -141,6 +148,77 @@ def _original_float_lexeme(obj):
     else:
         current = _float_snapshot(obj.value)
     return text if current == snapshot else None
+
+
+# <value> 内のコメント・処理命令の保持
+# ---------------------------------------------------------------------------
+# loads() は <value> の文字データだけを Python 値にするため、
+# <value><!-- test code --></value> のコメントは dumps() で失われる。
+# 浮動小数点の字句（_FLOAT_LEXEMES）と同じ方式で、コメント・処理命令を含む
+# <value> の内容を元の property/content オブジェクトに紐づけて覚えておき、
+# 値が読み込み時から変わっていなければ dumps() でそのまま書き戻す。
+# 対象は <value> が1個で、属性（xsi:nil 等）と子要素を持たない場合のみ。
+_VALUE_MARKUP = WeakKeyDictionary()
+# dumps() 1回分の {目印: 書き戻すXML}。dumps() の外では None。
+_VALUE_MARKUP_SLOTS = contextvars.ContextVar("pymaiml_value_markup_slots", default=None)
+
+
+def _value_snapshot(obj):
+    if hasattr(obj, "values"):
+        return tuple(_float_snapshot(v) for v in obj.values)
+    return _float_snapshot(getattr(obj, "value", None))
+
+
+def _remember_value_markup(obj, value_el) -> None:
+    nodes = list(value_el)
+    if value_el.attrib or not nodes:
+        return
+    parts = [("text", value_el.text)] if value_el.text else []
+    for c in nodes:
+        if c.tag is _lxml_etree.Comment:
+            parts.append(("comment", c.text or ""))
+        elif c.tag is _lxml_etree.PI:
+            parts.append(("pi", c.target, c.text or ""))
+        else:  # 子要素などはスキーマ違反。保持の対象外
+            return
+        if c.tail:
+            parts.append(("text", c.tail))
+    _VALUE_MARKUP[obj] = (_value_snapshot(obj), tuple(parts))
+
+
+def _escape_value_text(text: str) -> str:
+    return (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace("\r", "&#13;"))
+
+
+def _value_markup_xml(parts) -> str:
+    out = []
+    for p in parts:
+        if p[0] == "text":
+            out.append(_escape_value_text(p[1]))
+        elif p[0] == "comment":
+            out.append(f"<!--{p[1]}-->")
+        else:
+            out.append(f"<?{p[1]} {p[2]}?>" if p[2] else f"<?{p[1]}?>")
+    return "".join(out)
+
+
+def _write_original_value_markup(el, obj) -> bool:
+    """値が未編集ならコメント入りの元の <value> を書く（dumps() の最後に置換）。"""
+    slots = _VALUE_MARKUP_SLOTS.get()
+    entry = _VALUE_MARKUP.get(obj)
+    if slots is None or entry is None or entry[0] != _value_snapshot(obj):
+        return False
+    marker = f"\ue000{len(slots)}\ue001"
+    slots[marker] = _value_markup_xml(entry[1])
+    ET.SubElement(el, "value").text = marker
+    return True
+
+
+def _fill_value_markup(xml_text: str, slots) -> str:
+    for marker, xml in slots.items():
+        xml_text = xml_text.replace(marker, xml, 1)
+    return xml_text
 
 
 def _format_value(value, xsi_type: str) -> str:
@@ -222,7 +300,9 @@ def _write_property_or_content(parent_el: ET.Element, obj, tag: Optional[str] = 
         ET.SubElement(el, "description").text = obj.description
 
     original = _original_float_lexeme(obj) if _is_float_type(xsi_type) else None
-    if hasattr(obj, "values"):
+    if _write_original_value_markup(el, obj):
+        pass
+    elif hasattr(obj, "values"):
         if obj.values:
             text = original if original is not None else " ".join(
                 _format_value(v, xsi_type) for v in obj.values
@@ -718,14 +798,19 @@ def dumps(
     even though pymaiml itself never re-emits a Signature it did not just
     compute.
     """
-    maiml_el = _build_maiml_element(root_obj, extra_namespaces=extra_namespaces)
+    slots = {}
+    token = _VALUE_MARKUP_SLOTS.set(slots)
+    try:
+        maiml_el = _build_maiml_element(root_obj, extra_namespaces=extra_namespaces)
+    finally:
+        _VALUE_MARKUP_SLOTS.reset(token)
 
     # XML parsers normalize literal CR characters to LF. Emit character
     # references for CRs in text so an actual string value survives parsing.
     rough = ET.tostring(maiml_el, encoding="unicode").replace("\r", "&#13;")
     rough = _dedupe_root_namespace_decls(rough)
     if not pretty:
-        return '<?xml version="1.0" encoding="UTF-8"?>\n' + rough
+        return '<?xml version="1.0" encoding="UTF-8"?>\n' + _fill_value_markup(rough, slots)
 
     dom = minidom.parseString(rough)
     # Remove only pre-existing structural indentation, never blank lines in
@@ -744,7 +829,7 @@ def dumps(
     # value (including a value consisting entirely of whitespace).
     pretty_xml = pretty_xml.replace("\r", "&#13;")
     pretty_xml = pretty_xml.split("\n", 1)[1]  # drop minidom's own XML declaration
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + pretty_xml
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + _fill_value_markup(pretty_xml, slots)
 
 
 def dump(
@@ -933,12 +1018,14 @@ def _read_property_or_content(el):
     nested_properties = []
     nested_contents = []
     nested_uncertainties = []
+    value_els = []
     for child in children:
         name = _local(child.tag)
         if name == "description":
             description = _character_text(child)
         elif name == "value":
             value_text = _character_text(child)
+            value_els.append(child)
         elif name == "uncertainty":
             nested_uncertainties.append(_read_property_or_content(child))
         elif name == "property":
@@ -964,6 +1051,8 @@ def _read_property_or_content(el):
     obj = cls(key=key, **kwargs)
     if value_text is not None:
         _remember_float_lexeme(obj, xsi_type, value_text)
+    if len(value_els) == 1:
+        _remember_value_markup(obj, value_els[0])
     return obj
 
 
