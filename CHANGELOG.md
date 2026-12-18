@@ -37,7 +37,7 @@ APIが安定し外部からの利用に耐えると判断した時点とする�
 
 ## [Unreleased]
 
-## [2.0.0] - YYYY-MM-DD（リリース時に日付を記入）
+## [2.0.0] - 2026-12-18
 
 破壊的変更を含むため、メジャーバージョンを上げます（GitHub Release を作成すること）。
 MaiML-Domain 1.1.0（`XsdDateTime` の追加）に依存します。先に MaiML-Domain 1.1.0 を
