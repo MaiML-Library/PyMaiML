@@ -10,6 +10,7 @@ Excel の実施結果（J列）には、印の有無にかかわらず実際の�
 """
 from __future__ import annotations
 
+import sys
 from typing import Dict, Optional, Tuple
 
 # (Issue #1 上の項目, 状況の説明)
@@ -30,6 +31,10 @@ _LOADS_NO_DOC_CHECK = ("仕様確認: loads() の検証範囲（期待結果の�
 _IDREF_VALUE = ("validation: IDREF型のvalue要素における参照先存在チェック（Issue #1 高）",
                 "idRefType / idRefListType / contentIdRefListType の値の未解決参照を validate() が検出しない")
 
+_DATETIME_Z = ("serialization: dateTimeの「Z」（UTC）読み込み（Issue #1 未記載、Python 3.9/3.10のみ）",
+               "datetime.fromisoformat() が 3.11 未満では末尾の Z を受け付けず、"
+               "2026-12-18T00:00:00Z を含む値の loads() が ValueError になる")
+
 # SDK ケース（test_sdk_cases.py）
 SDK_KNOWN: Dict[str, Tuple[str, str]] = {
     **{cid: _BOOLEAN for cid in ("P-442", "P-443", "C-222")},
@@ -40,6 +45,8 @@ SDK_KNOWN: Dict[str, Tuple[str, str]] = {
     **{cid: _QNAME_NS for cid in ("P-819", "P-820")},
     **{cid: _LOADS_NO_DOC_CHECK for cid in ("C-482", "C-483")},
 }
+if sys.version_info < (3, 11):
+    SDK_KNOWN.update({cid: _DATETIME_Z for cid in ("P-234", "P-538", "C-020", "C-246", "C-250", "C-251")})
 
 # XSD ケース（--xsd-engine=validate のときだけ該当。frame では全件一致）
 XSD_VALIDATE_KNOWN: Dict[str, Tuple[str, str]] = {
