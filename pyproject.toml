@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pymaiml"
-version = "1.0.0"
+version = "2.0.0"
 description = "MaiML (JIS K 0200) Python SDK -- built on the MaiML-Domain foundational domain model"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -26,12 +26,12 @@ classifiers = [
 # 1.0.0以降は破壊的変更が必ずメジャーバージョンアップを伴うことが
 # SemVerとして保証されるためです。
 dependencies = [
-    "maiml-domain>=1.0,<2.0",
+    "maiml-domain>=1.1,<2.0",
     "lxml>=4.9",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "openpyxl"]
 docs = [
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",

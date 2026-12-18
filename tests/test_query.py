@@ -18,7 +18,7 @@ import maiml_domain as m
 import pytest
 
 from pymaiml import query, serialization
-from pymaiml.builders import LIFECYCLE_NS
+from pymaiml.builders import LIFECYCLE_NS, TIME_NS
 
 SECRET = "xxe-canary-query-9f2c"
 
@@ -103,7 +103,8 @@ def test_get_keys_finds_the_lifecycle_complete_marker_in_a_real_dumps_output(min
     it via the same generic object-tree walk as every other test here, not
     a property/content-specific code path."""
     xml = serialization.dumps(minimal_root, extra_namespaces={"lifecycle": LIFECYCLE_NS})
-    assert query.get_keys(xml) == ["lifecycle:transition"]
+    # new_complete_event() は EVT-03 のため time:timestamp も付ける
+    assert query.get_keys(xml) == ["lifecycle:transition", "time:timestamp"]
 
 
 def test_get_keys_dedupes_a_key_repeated_across_two_different_objects(minimal_root):
@@ -124,7 +125,7 @@ def test_get_keys_dedupes_a_key_repeated_across_two_different_objects(minimal_ro
             key="ex:parent",
         ),
     ]
-    xml = serialization.dumps(minimal_root, extra_namespaces={"lifecycle": LIFECYCLE_NS})
+    xml = serialization.dumps(minimal_root, extra_namespaces={"lifecycle": LIFECYCLE_NS, "ex": "http://example.org/ex"})
     keys = query.get_keys(xml)
     assert keys.count("ex:temperature") == 1
     assert "ex:parent" in keys
@@ -212,7 +213,8 @@ def test_get_namespaces_result_is_reusable_as_dumps_extra_namespaces(minimal_roo
     matching LoadedMaiml.namespaces's documented usage pattern."""
     xml1 = serialization.dumps(minimal_root, extra_namespaces={"lifecycle": LIFECYCLE_NS})
     namespaces = query.get_namespaces(xml1)
-    assert namespaces == {"lifecycle": LIFECYCLE_NS}
+    # time: は dumps() が自動で宣言する（event の time:timestamp）
+    assert namespaces == {"lifecycle": LIFECYCLE_NS, "time": TIME_NS}
     xml2 = serialization.dumps(minimal_root, extra_namespaces=namespaces)
     assert xml1 == xml2
 

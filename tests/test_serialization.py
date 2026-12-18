@@ -5,7 +5,7 @@ import datetime as dt
 import pytest
 
 from pymaiml import serialization
-from pymaiml.builders import LIFECYCLE_NS
+from pymaiml.builders import LIFECYCLE_NS, TIME_NS
 
 
 def test_dumps_roundtrips_through_lxml(minimal_root):
@@ -46,7 +46,8 @@ def test_loads_roundtrips_dumps_output_byte_for_byte(minimal_root):
 def test_loads_collects_every_id_and_declared_namespace(minimal_root):
     xml_text = serialization.dumps(minimal_root, extra_namespaces={"lifecycle": LIFECYCLE_NS})
     loaded = serialization.loads(xml_text)
-    assert loaded.namespaces == {"lifecycle": LIFECYCLE_NS}
+    # time: は dumps() が自動で宣言する（event の time:timestamp）
+    assert loaded.namespaces == {"lifecycle": LIFECYCLE_NS, "time": TIME_NS}
     assert loaded.ids  # non-empty
     assert len(loaded.ids) == len(set(loaded.ids))  # ids are unique, as MaiML requires
 
@@ -241,7 +242,7 @@ def test_bare_scalar_types_round_trip_with_correct_python_type(cls, value):
     prop = cls(key="ex:value", value=value)
     root = _minimal_root_with_result_property(prop)
 
-    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex"})
+    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex", "lifecycle": LIFECYCLE_NS})
     loaded = serialization.loads(xml_text)
     loaded_prop = _find_property(loaded.root, "ex:value")
 
@@ -430,7 +431,7 @@ def test_encrypted_data_round_trips_without_duplicate_namespace_error():
     root = _minimal_root_with_encrypted_document_content()
 
     xml1 = serialization.dumps(root)
-    loaded = serialization.loads(xml1)
+    loaded = serialization.loads(xml1, validate=False)  # 検証対象外：EncryptedData の配置のみを確認する断片
     assert loaded.namespaces  # the xmlenc namespace was captured, as documented
 
     # This is exactly the documented load-modify-dump workflow
@@ -439,7 +440,7 @@ def test_encrypted_data_round_trips_without_duplicate_namespace_error():
     xml2 = serialization.dumps(loaded.root, extra_namespaces=loaded.namespaces)
 
     # ...and the result must itself be stable under a second round trip.
-    loaded2 = serialization.loads(xml2)
+    loaded2 = serialization.loads(xml2, validate=False)
     xml3 = serialization.dumps(loaded2.root, extra_namespaces=loaded2.namespaces)
     assert xml2 == xml3
 
@@ -472,7 +473,7 @@ def test_empty_property_value_and_description_round_trip_as_empty_string():
     prop = m.StringType(key="ex:note", value="", description="")
     root = _minimal_root_with_result_property(prop)
 
-    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex"})
+    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex", "lifecycle": LIFECYCLE_NS})
     assert "<description/>" in xml_text or "<description />" in xml_text
 
     loaded = serialization.loads(xml_text)
@@ -489,7 +490,7 @@ def test_absent_property_description_still_round_trips_as_none():
     prop = m.StringType(key="ex:note", value="x")
     root = _minimal_root_with_result_property(prop)
 
-    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex"})
+    xml_text = serialization.dumps(root, extra_namespaces={"ex": "http://example.org/ex", "lifecycle": LIFECYCLE_NS})
     loaded = serialization.loads(xml_text)
     loaded_prop = _find_property(loaded.root, "ex:note")
     assert loaded_prop.description is None
@@ -556,7 +557,7 @@ def test_empty_insertion_format_round_trips_as_empty_string():
     insertion = m.InsertionType(uri="a.png", hash=m.HashType(value=b"\x00" * 32), format="")
     root = _minimal_root_with_result_insertion(insertion)
 
-    xml_text = serialization.dumps(root)
+    xml_text = serialization.dumps(root, extra_namespaces={"lifecycle": LIFECYCLE_NS})
     assert "<format/>" in xml_text or "<format />" in xml_text
 
     loaded = serialization.loads(xml_text)
@@ -571,7 +572,7 @@ def test_absent_insertion_format_still_round_trips_as_none():
     insertion = m.InsertionType(uri="a.png", hash=m.HashType(value=b"\x00" * 32))
     root = _minimal_root_with_result_insertion(insertion)
 
-    loaded = serialization.loads(serialization.dumps(root))
+    loaded = serialization.loads(serialization.dumps(root, extra_namespaces={"lifecycle": LIFECYCLE_NS}))
     assert _find_insertion(loaded.root).format is None
 
 
@@ -677,7 +678,7 @@ def test_loads_still_reads_a_signature_dumps_never_wrote():
         xml_without_signature, root.document.id, signature_xml
     )
 
-    loaded = serialization.loads(xml_signed_elsewhere)
+    loaded = serialization.loads(xml_signed_elsewhere, validate=False)  # 形だけの Signature（XMLDSig として不完全）
     assert loaded.root.document.signature is not None
     assert "SignatureValue" in loaded.root.document.signature
 
@@ -698,7 +699,7 @@ def test_dumps_drops_a_loaded_signature_even_with_no_further_edits():
     xml_signed_elsewhere = _inject_signature_as_first_document_child(
         xml_without_signature, root.document.id, signature_xml
     )
-    loaded = serialization.loads(xml_signed_elsewhere)
+    loaded = serialization.loads(xml_signed_elsewhere, validate=False)  # 形だけの Signature（XMLDSig として不完全）
     assert loaded.root.document.signature is not None  # loads() did read it
 
     # No edits at all since load -- yet dumps() must still drop it.
@@ -714,3 +715,75 @@ def test_dumps_no_longer_accepts_drop_stale_signature():
     root = _minimal_root_with_signature(None)
     with pytest.raises(TypeError):
         serialization.dumps(root, drop_stale_signature=object())
+
+
+@pytest.mark.parametrize("pretty", [False, True])
+@pytest.mark.parametrize("value", ["7.50e0", "00123", "true", " ABC  DEF ", "\n \n", "A\n\nB\n", "A\rB\r\nC", "ABC<!-- comment -->DEF"])
+def test_string_type_preserves_exact_character_data(value, pretty):
+    import maiml_domain as m
+
+    root = _minimal_root_with_result_property(m.StringType(key="ex:value", value=value))
+    xml = serialization.dumps(root, extra_namespaces={"ex": "urn:example", "lifecycle": LIFECYCLE_NS}, pretty=pretty)
+    loaded = serialization.loads(xml)
+    assert _find_property(loaded.root, "ex:value").value == value
+
+
+@pytest.mark.parametrize("pretty", [False, True])
+def test_comments_and_processing_instructions_do_not_truncate_value(pretty):
+    import maiml_domain as m
+
+    root = _minimal_root_with_result_property(m.StringType(key="ex:value", value="ABCDEF"))
+    xml = serialization.dumps(root, extra_namespaces={"ex": "urn:example", "lifecycle": LIFECYCLE_NS}, pretty=pretty)
+    xml = xml.replace("<value>ABCDEF</value>", "<value>ABC<!-- comment -->D<?test x?>EF</value>")
+    loaded = serialization.loads(xml)
+    assert _find_property(loaded.root, "ex:value").value == "ABCDEF"
+    reloaded = serialization.loads(serialization.dumps(loaded.root, extra_namespaces=loaded.namespaces, pretty=pretty))
+    assert _find_property(reloaded.root, "ex:value").value == "ABCDEF"
+
+
+@pytest.mark.parametrize("type_name", ["FloatType", "DoubleType"])
+@pytest.mark.parametrize("lexeme", ["7.50e0", "+7.500E+00", "-0.00", "INF", "-INF", "NaN"])
+def test_loaded_float_lexeme_preserved_and_domain_remains_float(type_name, lexeme):
+    import maiml_domain as m
+    from lxml import etree
+
+    root = _minimal_root_with_result_property(getattr(m, type_name)(key="ex:value", value=7.5))
+    xml = serialization.dumps(root, extra_namespaces={"ex": "urn:example", "lifecycle": LIFECYCLE_NS}).replace("<value>7.5</value>", f"<value>{lexeme}</value>")
+    loaded = serialization.loads(xml)
+    prop = _find_property(loaded.root, "ex:value")
+    assert type(prop.value) is float
+    for pretty in (False, True):
+        output = serialization.dumps(loaded.root, extra_namespaces=loaded.namespaces, pretty=pretty)
+        assert f"<value>{lexeme}</value>" in output
+        etree.fromstring(output.encode())
+    prop.value = 8.0
+    assert "<value>8.0</value>" in serialization.dumps(loaded.root, extra_namespaces=loaded.namespaces)
+
+
+@pytest.mark.parametrize("cls_name", ["FloatType", "DoubleType"])
+@pytest.mark.parametrize("value,lexeme", [(float("inf"), "INF"), (float("-inf"), "-INF"), (float("nan"), "NaN")])
+def test_new_float_special_value_uses_valid_xml_lexeme(cls_name, value, lexeme, tmp_path):
+    import maiml_domain as m
+    from pymaiml.validation import validate
+
+    root = _minimal_root_with_result_property(getattr(m, cls_name)(key="ex:value", value=value))
+    path = tmp_path / "float.maiml"
+    # Full schema test for the value's XML primitive representation.
+    xml = serialization.dumps(root, extra_namespaces={"ex": "urn:example", "lifecycle": LIFECYCLE_NS})
+    assert f"<value>{lexeme}</value>" in xml
+    path.write_text(xml, encoding="utf-8")
+    assert not [i for i in validate(path).findings if i.code.startswith("XSD")], validate(path)
+
+
+def test_float_list_lexeme_preserves_spacing_and_does_not_override_edits():
+    from lxml import etree
+    xml = '<content xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" key="k" xsi:type="contentFloatListType"><value>7.50e0  -0.0\n INF NaN</value></content>'
+    obj = serialization._read_property_or_content(etree.fromstring(xml))
+    assert all(type(v) is float for v in obj.values)
+    import xml.etree.ElementTree as ET
+    parent = ET.Element("parent")
+    el = serialization._write_property_or_content(parent, obj)
+    assert el.find("value").text == "7.50e0  -0.0\n INF NaN"
+    obj.values[0] = 9.0
+    el = serialization._write_property_or_content(parent, obj)
+    assert el.find("value").text == "9.0 -0.0 INF NaN"

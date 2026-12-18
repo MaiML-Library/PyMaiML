@@ -28,13 +28,26 @@ python -m pytest -q test_xsd_cases.py --xsd-engine=validate   # XSDを validate(
 
 - オプションは必ず `--name=値` の形で指定してください（`--write-results 値` と空白で区切ると、
   pytest が値をテスト対象のパスと誤認して起動に失敗します）。
-- Excel は `--cases-xlsx=PATH`、環境変数 `MAIML_CASES_XLSX`、このフォルダ直下の既定名の順に探します。
+- Excel は `--cases-xlsx=PATH`、環境変数 `MAIML_CASES_XLSX`、このフォルダ直下の既定名、
+  このフォルダ直下にある唯一の `.xlsx` の順に探します（macOS 由来の NFD のファイル名にも対応）。
+
+## 既知の不具合（xfail）
+
+`_known_issues.py` に、PyMaiML の既知の不具合（GitHub Issue の項目と対応）に当たる
+ケースを載せます（2.0.0 時点では該当なし。対応済みの一覧はファイル内に記録）。これらには `xfail(strict=True)` を付けるので、
+
+- 不具合が残っている間は `xfailed` となり、`pytest tests` は成功します（CIを止めない）。
+- 不具合が直ってテストが通ると `XPASS(strict)` で失敗します。そのときは該当ケースを
+  `_known_issues.py` から削除してください。
+- `--no-known-issues` を付けると印を付けずに実行し、本来の判定を確認できます。
+- Excel の実施結果（J列）には、印の有無にかかわらず実際の判定を記入します。
 
 ## ファイル構成
 
 | ファイル | 役割 |
 |---|---|
 | `_cases.py` | Excel の3シートを読み、`Case`（ID・断片・期待結果・分類など）に変換 |
+| `_known_issues.py` | 既知の不具合と該当ケース（xfail の対象） |
 | `_harness.py` | XSD判定、MaiML文書への断片埋め込み、XML／Domain の比較 |
 | `test_xsd_cases.py` | XSDケース |
 | `test_sdk_cases.py` | SDKケース（分類とG列の確認内容に応じて確認を切り替え） |

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -74,15 +75,28 @@ class Case:
 
 
 def resolve_xlsx_path(cli_value: Optional[str] = None) -> Path:
-    """--cases-xlsx > 環境変数 MAIML_CASES_XLSX > このフォルダ直下の既定名。"""
-    for c in (cli_value, os.environ.get("MAIML_CASES_XLSX"),
-              str(Path(__file__).resolve().parent / DEFAULT_XLSX_NAME)):
+    """テストケースExcelの場所を決める。
+
+    優先順: --cases-xlsx > 環境変数 MAIML_CASES_XLSX > このフォルダ直下の既定名
+    > このフォルダ直下にある唯一の .xlsx。
+    macOS 由来のファイル名は Unicode 正規化（NFD）が異なることがあるため、
+    ファイル名は NFC に揃えて比較する。
+    """
+    for c in (cli_value, os.environ.get("MAIML_CASES_XLSX")):
         if c and Path(c).is_file():
             return Path(c)
+    here = Path(__file__).resolve().parent
+    books = sorted(p for p in here.glob("*.xlsx") if not p.name.startswith("~$"))
+    for p in books:
+        if unicodedata.normalize("NFC", p.name) == DEFAULT_XLSX_NAME:
+            return p
+    if len(books) == 1:
+        return books[0]
     raise FileNotFoundError(
-        "テストケースのExcelが見つかりません。--cases-xlsx か環境変数 "
-        f"MAIML_CASES_XLSX で指定するか、{DEFAULT_XLSX_NAME} を "
-        "tests_container/ に置いてください。"
+        "テストケースのExcelが見つかりません（候補: "
+        f"{[p.name for p in books] or 'なし'}）。--cases-xlsx か環境変数 "
+        "MAIML_CASES_XLSX で指定するか、Excel を1つだけ "
+        f"{here} に置いてください。"
     )
 
 

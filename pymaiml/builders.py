@@ -59,7 +59,7 @@ import inspect
 import itertools
 import re
 import uuid as _uuidlib
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Type, Union
 
@@ -85,6 +85,10 @@ __all__ = [
 # xmlns:lifecycle on the root <maiml> element (see
 # pymaiml.serialization.dumps' extra_namespaces parameter).
 LIFECYCLE_NS = "http://www.xes-standard.org/lifecycle.xesext#"
+TIME_NS = "http://www.xes-standard.org/time.xesext#"
+CONCEPT_NS = "http://www.xes-standard.org/concept.xesext#"
+# XES 拡張の標準の接頭辞と URI（dumps() は key で使われていれば自動で宣言する）
+XES_NAMESPACES = {"concept": CONCEPT_NS, "lifecycle": LIFECYCLE_NS, "time": TIME_NS}
 
 
 # ---------------------------------------------------------------------------
@@ -272,6 +276,7 @@ _SCALAR_CLASS_BY_TYPE = [
     (int, m.IntType),
     (float, m.FloatType),
     (datetime, m.DateTimeType),
+    (m.XsdDateTime, m.DateTimeType),
     (bytes, m.Base64BinaryType),
     (bytearray, m.Base64BinaryType),
     (m.Uuid, m.UuidType),
@@ -288,6 +293,7 @@ _LIST_CLASS_BY_TYPE = [
     (int, m.IntListType),
     (float, m.FloatListType),
     (datetime, m.DateTimeListType),
+    (m.XsdDateTime, m.DateTimeListType),
     (bytes, m.Base64BinaryListType),
     (bytearray, m.Base64BinaryListType),
     (m.Uuid, m.UuidListType),
@@ -300,6 +306,7 @@ _CONTENT_LIST_CLASS_BY_TYPE = [
     (int, m.ContentIntListType),
     (float, m.ContentFloatListType),
     (datetime, m.ContentDateTimeListType),
+    (m.XsdDateTime, m.ContentDateTimeListType),
     (bytes, m.ContentBase64BinaryListType),
     (bytearray, m.ContentBase64BinaryListType),
     (m.Uuid, m.ContentUuidListType),
@@ -550,6 +557,7 @@ def new_complete_event(
     *,
     id_factory: Optional[IdFactory] = None,
     extra_properties: Optional[list] = None,
+    timestamp: Optional[datetime] = None,
 ) -> "m.EventType":
     """
     Build an EventType carrying the lifecycle:transition="complete"
@@ -557,12 +565,21 @@ def new_complete_event(
     <data> records a material/condition/result. `ref` must point at the
     id of the instruction (or program) this event completes.
 
-    Remember to declare xmlns:lifecycle="<LIFECYCLE_NS>" on the root
-    element (see pymaiml.serialization.dumps' extra_namespaces=) -- NS-01
-    rejects the "lifecycle:" prefix if it resolves to any other URI.
+    The event also gets a time:timestamp property (validate()'s EVT-03
+    requires a time on every event): `timestamp` if given, otherwise the
+    current UTC time. It is not added again if extra_properties already
+    contains one.
+
+    dumps() declares the standard XES prefixes (lifecycle:, time:,
+    concept:) automatically when keys use them; NS-01 rejects these
+    prefixes if they are bound to any other URI.
     """
     complete_prop = m.StringType(key="lifecycle:transition", value="complete")
     properties = [complete_prop, *(extra_properties or [])]
+    # validate() の EVT-03：event には時刻（time:timestamp）が必須
+    if not any(getattr(p, "key", None) == "time:timestamp" for p in properties):
+        when = timestamp if timestamp is not None else datetime.now(timezone.utc)
+        properties.insert(1, m.DateTimeType(key="time:timestamp", value=when))
     content_uuid = id_factory.new_uuid() if id_factory is not None else m.Uuid(str(_uuidlib.uuid4()))
     return m.EventType(
         id=id,

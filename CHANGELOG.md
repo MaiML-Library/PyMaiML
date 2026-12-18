@@ -37,6 +37,94 @@ APIが安定し外部からの利用に耐えると判断した時点とする�
 
 ## [Unreleased]
 
+## [2.0.0] - YYYY-MM-DD（リリース時に日付を記入）
+
+破壊的変更を含むため、メジャーバージョンを上げます（GitHub Release を作成すること）。
+MaiML-Domain 1.1.0（`XsdDateTime` の追加）に依存します。先に MaiML-Domain 1.1.0 を
+PyPI へ公開してください。
+
+### 破壊的変更の一覧
+
+- `load()`/`loads()`（および`pymaiml.query`の各関数）は、MaiMLとして妥当でない
+  入力を`MaimlValidationError`で拒否します（`validate=False`で従来どおり）。
+- `validate()`が新たにエラーとする規則: `ID-01`（idTypeの値によるIDの重複）、
+  `REF-04`（IDREF型の値の参照先）、`REF-05`/`REF-06`（arcのsource/target）、
+  `EVT-03`（eventの時刻`time:timestamp`の欠落）。
+- `builders.new_complete_event()`が`time:timestamp`のpropertyも付けます
+  （引数`timestamp`、省略時は現在のUTC時刻）。
+- stringEnumType/contentStringEnumTypeの`<value>`を空白で分割しなくなりました
+  （1要素が1つの値）。出力も1値1要素です。
+- `dumps()`がXES拡張の標準接頭辞を自動で宣言するため、出力のルートの名前空間
+  宣言が増えることがあります（`LoadedMaiml.namespaces`にも現れます）。
+- Pythonの`datetime`で表せないdateTime（年が1〜9999の範囲外）は、
+  `maiml_domain.XsdDateTime`として読み込みます。DateTimeType/DateTimeListType/
+  ContentDateTimeListTypeの値が常に`datetime`であるとは限らなくなりました
+  （1.xではこのようなファイルは読み込めませんでした）。
+- 依存: `maiml-domain>=1.1,<2.0`。
+
+### Changed
+
+- `serialization`: `load()`/`loads()`は既定で最初に`pymaiml.validation`の
+  検証を実行し、エラーがあれば`MaimlValidationError`(`ValueError`の
+  サブクラス、`result`に`ValidationResult`)を送出するようにしました。
+  警告・参考情報では止めません。MaiMLとして妥当かの判定は`validation`
+  だけが行い、`load()`/`loads()`は妥当な入力の変換だけを受け持ちます。
+  `validate=False`で従来どおり検証を省けます。これまで`ValueError`・
+  `TypeError`・`XMLSyntaxError`などがばらばらに出ていた不正入力は、
+  すべて`MaimlValidationError`になります。`pymaiml.query`の各関数も
+  内部で`loads()`を使うため同様です。
+  **これまで読み込めていた不正なファイルが読み込めなくなるため、
+  バージョン番号の判断(破壊的変更として扱うか)をIssue/PRで確認すること。**
+
+### Added
+
+- `validation`: 文字列・バイト列を検証する`validate_bytes()`を追加しました。
+- `validation`: idType/idRefType/idRefListType/contentIdRefListTypeの
+  `value`によるIDの重複(`ID-01`)と、IDREFの参照先の有無(`REF-04`)を
+  判定するようにしました(libxml2のXSD検証では判定されないXSD制約)。
+- `serialization`: `LoadedMaiml.validation`に、読み込み時の検証結果を
+  保持します。`load()`は`.maiml.zip`も`validate()`と同じ規則で読みます。
+- `serialization`: `<value>`内のXMLコメント・処理命令を、値が未編集なら
+  そのまま書き戻します。
+
+- `validation`: PNMLのarcの`source`/`target`について、参照先の存在（`REF-05`）と、
+  place→transition／transition→placeであること（`REF-06`）を判定します。
+- `validation`: eventLogの各eventに時刻（key=`time:timestamp`のdateTimeType）が
+  あることを判定します（`EVT-03`）。
+- `builders`: `TIME_NS`・`CONCEPT_NS`・`XES_NAMESPACES`を追加しました。
+- `serialization`: Pythonの`datetime`で表せない日時を`maiml_domain.XsdDateTime`で
+  読み書きします。
+
+### Fixed
+
+- `serialization`: List型で`<value>`が複数あると最後の1件しか残らなかった問題を
+  修正しました（全要素の値を連結し、未編集なら元の分け方で書き戻します）。
+- `serialization`: property/content/uncertaintyの要素上の名前空間宣言
+  （`xmlns:other`など）が出力されず、QName型の値やkeyが解決できなくなる問題を
+  修正しました。それ以外の要素での宣言はルートの`namespaces`に集めます。
+- `serialization`: xs:booleanの`1`/`0`を`True`/`False`として読み込みます
+  (これまで`1`が`False`になっていました)。
+- `serialization`: `<value xsi:nil="true"/>`を値なし(`None`)として読み込み、
+  再出力でもnilを保持します(これまで数値型などで例外、booleanTypeで
+  `False`になっていました)。
+- `serialization`: dateTimeの末尾`Z`・6桁以外の小数秒・`24:00:00`を、
+  Pythonのバージョン(3.9/3.10を含む)によらず読み込みます。元の字句は
+  float/doubleと同じ方法で保持します。
+- `serialization`: `scaleFactor`属性の字句(`1e-9`など)を、値が未編集なら
+  保持します。編集時・新規作成時の`INF`/`-INF`/`NaN`はxs:doubleの字句で
+  出力します(これまで`inf`/`nan`となりスキーマ違反でした)。
+
+- `serialization`: StringType等の単純内容を読み込む際、XMLコメント・処理命令の
+  後に続く文字データが欠落しないようにしました。XMLコメント自体は文字列値に
+  含めず、コメントの完全保持は引き続き保証しません。
+- pretty出力で空行を一律に削除せず、文字列値の空白・改行を保持します。
+  XMLの文字参照で表現されたCRも、再出力時に失われないようにしました。
+- float/double型（スカラーおよびリスト）の読み込み時の字句表現を、Domainの
+  型定義や公開APIを変更せずSDK内で保持します。元のオブジェクトの値が
+  変更されていない場合に限り再利用します。新規または編集済みオブジェクトは
+  現在の数値から出力します。非有限値はXSDに適合する`INF`、`-INF`、
+  `NaN`として出力します。
+
 ## [1.0.0] - 2026-09-15
 
 - **正式リリース(`1.0.0`)としてバージョニングポリシー・公開APIを

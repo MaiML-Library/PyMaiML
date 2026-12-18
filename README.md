@@ -138,16 +138,40 @@ CONTRIBUTING.mdの「公開APIの範囲(`1.0.0`到達時のSemVer保証対象)�
   serialization.dump(full_root, "measured.maiml", extra_namespaces=loaded.namespaces)
   ```
 
+  **読み込みと検証の役割分担:**
+
+  - MaiMLとして妥当かどうか(XSD、およびMaiML AI Common Specificationの
+    補足ルール)の判定は`pymaiml.validation`だけが行います。
+  - `load()`/`loads()`は既定(`validate=True`)で最初にその検証を実行し、
+    **エラー**が1件でもあれば`MaimlValidationError`(`ValueError`の
+    サブクラス)を送出して読み込みません。**警告・参考情報では止めません。**
+    例外の`result`属性に`ValidationResult`があるので、エラー箇所を
+    (1件ずつではなく)まとめて確認できます。読み込めた場合も
+    `loaded.validation`で警告・参考情報を確認できます。
+  - `load()`/`loads()`自身は判定を行わず、妥当な入力をDomainへ変換する
+    ことだけを受け持ちます。妥当な入力を変換できない、または再出力で
+    内容が変わる場合は`load()`/`dumps()`の不具合として扱います。
+  - `validate=False`で検証を省けます(自己責任)。妥当でない入力に対する
+    動作は保証しません。
+  - 文字列・バイト列は`pymaiml.validation.validate_bytes()`で、
+    ファイルを書き出さずに検証できます。
+
+  ```python
+  from pymaiml import serialization
+  from pymaiml.serialization import MaimlValidationError
+
+  try:
+      loaded = serialization.load("sample.maiml")      # 先に検証される
+  except MaimlValidationError as e:
+      for finding in e.result.errors:
+          print(finding)
+  else:
+      for w in loaded.validation.warnings:
+          print(w)
+  ```
+
   **既知の制限:**
 
-  - `loads()`はスキーマ妥当な入力のみを対象としています。必須要素が
-    欠けたファイルは`maiml_domain`の各クラスがコンストラクタで基数
-    (`minOccurs`)を検証する設計のため、その場で`ValueError`が発生して
-    読み込みが止まります。壊れたファイルをオブジェクトとして開いて
-    中身を調べたり、プログラムで修復したりする用途には現状対応して
-    いません。ファイルの妥当性が不明な場合は、先に
-    `pymaiml.validation.validate()`でエラー箇所を(1件ずつではなく)
-    まとめて特定してください。
   - `document`に`Signature`(XML電子署名)を持つファイルは`loads()`で
     読み込めます(`loaded.root.document.signature`として文字列のまま
     保持され、検証等に利用できます)が、`dumps()`/`dump()`は既存の
@@ -175,6 +199,27 @@ CONTRIBUTING.mdの「公開APIの範囲(`1.0.0`到達時のSemVer保証対象)�
     注意してください
     (XML comments and processing instructions are not preserved by
     load/dump round trips)。
+    ただし`<property>`/`<content>`/`<uncertainty>`の`<value>`の中に
+    書かれたコメント・処理命令は、値が未編集なら元のまま書き戻します
+    (`<value><!-- test code --></value>`など)。**`<value>`の外のコメント・
+    処理命令が失われる点は、2.0.0時点の仕様上の制限です。**
+
+  **値の読み書き(2.0.0):**
+
+  - `<value xsi:nil="true"/>`は値なし(`None`/空リスト)として読み込み、
+    値を設定しないまま出力すると`xsi:nil="true"`を書き戻します。
+  - List型で`<value>`が複数ある場合は、全要素の値を順に連結して`values`に
+    します。stringEnumTypeの`<value>`は1要素が1つの文字列です(空白で分割
+    しません)。未編集なら元の分け方で書き戻します。
+  - float/double・dateTimeの値と`scaleFactor`属性は、未編集なら元の字句
+    (`7.50e0`、`INF`、`Z`、`1e-9`など)を書き戻します。
+  - Pythonの`datetime`で表せない日時(年が1〜9999の範囲外)は
+    `maiml_domain.XsdDateTime`(MaiML-Domain 1.1.0以降)で表します。
+  - property/content/uncertaintyの要素上の名前空間宣言は、その要素に
+    書き戻します。それ以外の要素での宣言はルートの`namespaces`に集めます。
+  - `dumps()`は、keyでXES拡張の標準接頭辞(`concept:`/`lifecycle:`/
+    `time:`)を使っていて`extra_namespaces`で宣言されていなければ、標準の
+    URIで自動的に宣言します。
 - `pymaiml.validation` -- `.maiml`/`.maiml.zip`/`.mai`ファイルを、
   同梱の公式MaiML-Schema-1_0(`pymaiml/schema/`)とMaiML AI Common
   Specificationの補足ルール(`lifecycle:transition="complete"`の必須化、

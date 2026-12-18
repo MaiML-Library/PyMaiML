@@ -105,7 +105,7 @@ _INSTANCE_CLASSES = {
 # Values that are never themselves a maiml_domain object and are never
 # recursed into -- note maiml_domain.Uuid (and IsoLanguageName etc.) are
 # str subclasses, so they are already covered by the str check.
-_LEAF_TYPES = (str, bytes, int, float, bool, Decimal, datetime)
+_LEAF_TYPES = (str, bytes, int, float, bool, Decimal, datetime, m.XsdDateTime)
 
 
 def _iter_domain_objects(obj: object, _seen: Optional[Set[int]] = None) -> Iterator[object]:
