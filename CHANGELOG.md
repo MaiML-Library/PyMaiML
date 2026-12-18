@@ -56,6 +56,10 @@ PyPI へ公開してください。
   （1要素が1つの値）。出力も1値1要素です。
 - `dumps()`がXES拡張の標準接頭辞を自動で宣言するため、出力のルートの名前空間
   宣言が増えることがあります（`LoadedMaiml.namespaces`にも現れます）。
+- Pythonの`datetime`で表せないdateTime（年が1〜9999の範囲外）は、
+  `maiml_domain.XsdDateTime`として読み込みます。DateTimeType/DateTimeListType/
+  ContentDateTimeListTypeの値が常に`datetime`であるとは限らなくなりました
+  （1.xではこのようなファイルは読み込めませんでした）。
 - 依存: `maiml-domain>=1.1,<2.0`。
 
 ### Changed
